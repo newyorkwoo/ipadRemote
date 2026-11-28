@@ -140,9 +140,7 @@ final class InputInjector {
 
     /// 依 ABC（ASCII）鍵盤布局算出按鍵對應的字元；方向鍵等沒有字元的回傳空字串
     static func translatedChars(keyCode: UInt16, shift: Bool) -> String {
-        guard let src = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue(),
-              let raw = TISGetInputSourceProperty(src, kTISPropertyUnicodeKeyLayoutData) else { return "" }
-        let layout = Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue() as Data
+        guard let layout = asciiLayoutData() else { return "" }
         var deadKeyState: UInt32 = 0
         var length = 0
         var chars = [UniChar](repeating: 0, count: 4)
@@ -154,6 +152,18 @@ final class InputInjector {
         }
         guard status == noErr else { return "" }
         return String(utf16CodeUnits: chars, count: length)
+    }
+
+    /// TIS 相關 API 必須在主執行緒呼叫（macOS 會 dispatch_assert_queue，在背景執行緒會直接崩潰）。
+    /// 按鍵是在網路接收執行緒處理的，所以這裡切到主執行緒取得 ASCII 布局資料。
+    private static func asciiLayoutData() -> Data? {
+        func fetch() -> Data? {
+            guard let src = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue(),
+                  let raw = TISGetInputSourceProperty(src, kTISPropertyUnicodeKeyLayoutData) else { return nil }
+            return Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue() as Data
+        }
+        if Thread.isMainThread { return fetch() }
+        return DispatchQueue.main.sync { fetch() }
     }
 
     private static let navigationKeyCodes: Set<UInt16> = [

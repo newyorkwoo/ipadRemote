@@ -28,10 +28,20 @@ final class KeyboardMatchingTests: XCTestCase {
                                                   candidates: iPadKeyboards), 4)
     }
 
-    /// 識別字串取不到時，只比對語言也能找到繁中鍵盤
-    func testFallsBackToLanguageOnly() {
+    /// 識別字串取不到時無法分辨注音與手寫：不強制切換，避免跳到手寫
+    func testNoIdentifiersDoesNotGuessHandwriting() {
         let noIDs = iPadKeyboards.map { ($0.language, "") }
-        XCTAssertEqual(KeyboardMatching.bestIndex(forMacSource: "com.apple.inputmethod.TCIM.Zhuyin", candidates: noIDs), 1)
+        XCTAssertNil(KeyboardMatching.bestIndex(forMacSource: "com.apple.inputmethod.TCIM.Zhuyin", candidates: noIDs))
+    }
+
+    /// iPad 只加了手寫與倉頡、沒有注音：Mac 切到注音時不可以跳到手寫
+    func testMissingZhuyinNeverPicksHandwriting() {
+        let noZhuyin: [(language: String, identifier: String)] = [
+            ("zh-Hant", "zh_Hant-HWR@sw=HWR"),
+            ("zh-Hant", "zh_Hant-Cangjie@sw=Cangjie;hw=Automatic"),
+        ]
+        XCTAssertNil(KeyboardMatching.bestIndex(forMacSource: "com.apple.inputmethod.TCIM.Zhuyin", candidates: noZhuyin))
+        XCTAssertEqual(KeyboardMatching.bestIndex(forMacSource: "com.apple.inputmethod.TCIM.Cangjie", candidates: noZhuyin), 1)
     }
 
     /// iPad 沒有加入對應的鍵盤或不認得的輸入法：不強制切換

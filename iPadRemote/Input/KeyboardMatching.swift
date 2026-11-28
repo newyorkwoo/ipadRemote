@@ -54,7 +54,7 @@ enum KeyboardMatching {
     }
 
     /// 手寫鍵盤（zh_Hant-HWR…）的識別字串
-    private static func isHandwriting(_ identifier: String) -> Bool {
+    static func isHandwriting(_ identifier: String) -> Bool {
         identifier.lowercased().contains("hwr") || identifier.lowercased().contains("handwrit")
     }
 

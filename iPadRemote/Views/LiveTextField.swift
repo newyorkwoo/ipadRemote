@@ -213,6 +213,9 @@ final class BackspaceAwareTextField: UITextField {
         modeObserver = NotificationCenter.default.addObserver(
             forName: UITextInputMode.currentInputModeDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self, self.isFirstResponder, let mode = self.systemInputMode else { return }
+            // 剛取得焦點時 iOS 會換成它記得的鍵盤（可能是手寫），那不是使用者的選擇，不能記住
+            guard CACurrentMediaTime() - self.focusGainedAt > 1.0 else { return }
+            guard !KeyboardMatching.isHandwriting(KeyboardMatching.describe(mode).identifier) else { return }
             self.preferredMode = mode
             let info = KeyboardMatching.describe(mode)
             self.onKeyboardChanged(info.language, info.identifier)
@@ -228,8 +231,12 @@ final class BackspaceAwareTextField: UITextField {
         releaseAncestorPressHandling()
     }
 
+    /// 最近一次取得焦點的時間（用來忽略焦點切換造成的鍵盤變化）
+    private var focusGainedAt: CFTimeInterval = 0
+
     override func becomeFirstResponder() -> Bool {
         releaseAncestorPressHandling()
+        focusGainedAt = CACurrentMediaTime()
         return super.becomeFirstResponder()
     }
 

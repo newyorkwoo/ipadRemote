@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import GameController
 
 /// 文字輸入框，支援 iPad 上任何輸入法（注音、倉頡、拼音、日文…）
 ///
@@ -17,7 +18,8 @@ struct LiveTextField: UIViewRepresentable {
     var onKeyboardChanged: (String, String) -> Void = { _, _ in }
     var onInsert: (String) -> Void
     var onDelete: (Int) -> Void
-    var onReturn: (String) -> Void
+    /// 文字（整段模式）與按下 Return 時按住的修飾鍵（Shift + Return 換行用）
+    var onReturn: (String, Modifiers) -> Void
     /// 直送模式（遠端畫面注音直打）：非文字按鍵（方向鍵、Esc、Tab、⌘ 組合）送到 Mac，中/英鍵切換 Mac 輸入法
     var directMode: Bool = false
     var onRawKey: (UInt16, Modifiers) -> Void = { _, _ in }
@@ -153,14 +155,24 @@ struct LiveTextField: UIViewRepresentable {
                 lastCompositionCommit = 0
                 return false
             }
+            // 注音等輸入法會吃掉帶 Shift 的 Return，所以直接向硬體鍵盤讀取 Shift 是否按住
+            let modifiers = Self.heldShiftModifiers()
             if parent.liveMode {
-                parent.onReturn("")
+                parent.onReturn("", modifiers)
             } else if let text = field.text, !text.isEmpty {
-                parent.onReturn(text)
+                parent.onReturn(text, modifiers)
             }
             committed = ""
             field.text = ""
             return false
+        }
+
+        /// 目前實體鍵盤的 Shift 是否按住（GameController 直接讀硬體狀態，不經過輸入法）
+        static func heldShiftModifiers() -> Modifiers {
+            guard let input = GCKeyboard.coalesced?.keyboardInput else { return [] }
+            let shift = input.button(forKeyCode: .leftShift)?.isPressed == true
+                || input.button(forKeyCode: .rightShift)?.isPressed == true
+            return shift ? [.shift] : []
         }
 
         func textFieldDidBeginEditing(_ textField: UITextField) {

@@ -42,7 +42,7 @@ struct RemoteSessionView: View {
                               onDelete: { count in
                                   for _ in 0..<count { client.send(.keyPress(keyCode: MacKey.delete, modifiers: [])) }
                               },
-                              onReturn: { _ in client.send(.keyPress(keyCode: MacKey.returnKey, modifiers: [])) },
+                              onReturn: { _, modifiers in client.send(.keyPress(keyCode: MacKey.returnKey, modifiers: modifiers)) },
                               directMode: true,
                               onRawKey: { code, modifiers in client.send(.keyPress(keyCode: code, modifiers: modifiers)) },
                               onToggleInputSource: { client.send(.toggleChineseEnglish) })
@@ -466,9 +466,9 @@ private struct KeyboardPanel: View {
                               onDelete: { count in
                                   for _ in 0..<count { client.send(.keyPress(keyCode: MacKey.delete, modifiers: [])) }
                               },
-                              onReturn: { text in
+                              onReturn: { text, modifiers in
                                   if text.isEmpty {
-                                      client.send(.keyPress(keyCode: MacKey.returnKey, modifiers: []))
+                                      client.send(.keyPress(keyCode: MacKey.returnKey, modifiers: modifiers))
                                   } else {
                                       sendText(text)
                                   }

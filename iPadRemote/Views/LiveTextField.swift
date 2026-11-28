@@ -301,6 +301,11 @@ final class BackspaceAwareTextField: UITextField {
             super.pressesBegan(presses, with: event)
             return
         }
+        // 輸入框是空的時候，輸入法不會把 Return 交給 textFieldShouldReturn，這裡直接送到 Mac（有文字時走原本流程）
+        if (key.keyCode == .keyboardReturnOrEnter || key.keyCode == .keypadEnter), (text ?? "").isEmpty {
+            onRawKey?(MacKey.returnKey, KeyMap.modifiers(from: key.modifierFlags))
+            return
+        }
         // 中/英鍵（Flip Folio 送出 Caps Lock）→ 切換 Mac 的注音 / 英文
         if key.keyCode.rawValue == 57, key.modifierFlags.subtracting(.alphaShift).isEmpty {
             onToggleInputSource?()

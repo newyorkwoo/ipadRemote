@@ -213,7 +213,12 @@ final class BackspaceAwareTextField: UITextField {
         modeObserver = NotificationCenter.default.addObserver(
             forName: UITextInputMode.currentInputModeDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self, self.isFirstResponder, let mode = self.systemInputMode else { return }
-            // 剛取得焦點時 iOS 會換成它記得的鍵盤（可能是手寫），那不是使用者的選擇，不能記住
+            // iOS 切成手寫（它記得的鍵盤）而我們有對應的偏好鍵盤：換回偏好，不當成使用者的選擇
+            if KeyboardMatching.isHandwriting(KeyboardMatching.describe(mode).identifier) {
+                self.reassertPreferredMode()
+                return
+            }
+            // 剛取得焦點時 iOS 會換成它記得的鍵盤，那不是使用者的選擇，不能記住
             guard CACurrentMediaTime() - self.focusGainedAt > 1.0 else { return }
             guard !KeyboardMatching.isHandwriting(KeyboardMatching.describe(mode).identifier) else { return }
             self.preferredMode = mode
@@ -237,8 +242,23 @@ final class BackspaceAwareTextField: UITextField {
     override func becomeFirstResponder() -> Bool {
         releaseAncestorPressHandling()
         focusGainedAt = CACurrentMediaTime()
-        return super.becomeFirstResponder()
+        let became = super.becomeFirstResponder()
+        if became { DispatchQueue.main.async { [weak self] in self?.reassertPreferredMode() } }
+        return became
     }
+
+    /// 若 iOS 目前的鍵盤是手寫（重新取得焦點時它會套用記憶），而 Mac 對應的偏好鍵盤不是手寫，就重新載入鍵盤改回偏好
+    private func reassertPreferredMode() {
+        guard isFirstResponder, let preferredMode, let current = systemInputMode, current != preferredMode,
+              KeyboardMatching.isHandwriting(KeyboardMatching.describe(current).identifier),
+              !KeyboardMatching.isHandwriting(KeyboardMatching.describe(preferredMode).identifier),
+              CACurrentMediaTime() - lastReassertAt > 0.5 else { return }
+        // 間隔限制：避免 reloadInputViews 又觸發切換通知造成來回循環
+        lastReassertAt = CACurrentMediaTime()
+        reloadInputViews()
+    }
+
+    private var lastReassertAt: CFTimeInterval = 0
 
     /// 實體鍵盤的空白鍵 / Return 在 iPadOS 也會產生 `.select` 按壓事件。
     /// SwiftUI 掛在上層視圖的手勢辨識器若接受按壓，會在輸入法之前把空白鍵吃掉，
@@ -262,13 +282,17 @@ final class BackspaceAwareTextField: UITextField {
     /// 輸入法正在組字（有底線的注音）時，方向鍵、空白鍵等都交給輸入法
     private var composing: Bool { !(markedTextRange?.isEmpty ?? true) }
 
-    private static let rawKeys: [(input: String, code: UInt16)] = [
-        (UIKeyCommand.inputUpArrow, MacKey.up), (UIKeyCommand.inputDownArrow, MacKey.down),
-        (UIKeyCommand.inputLeftArrow, MacKey.left), (UIKeyCommand.inputRightArrow, MacKey.right),
-        (UIKeyCommand.inputEscape, MacKey.escape), ("\t", MacKey.tab),
+    /// `requiresControl`：只攔截含 ⌃ 的組合。空白鍵的純按或 ⇧Space 必須留給輸入法（注音組字）。
+    /// ⌃Space / ⌃⇧Space 是 iPadOS 的切換輸入法快捷鍵，不攔截就會跳出手寫鍵盤。
+    private static let rawKeys: [(input: String, code: UInt16, requiresControl: Bool)] = [
+        (UIKeyCommand.inputUpArrow, MacKey.up, false), (UIKeyCommand.inputDownArrow, MacKey.down, false),
+        (UIKeyCommand.inputLeftArrow, MacKey.left, false), (UIKeyCommand.inputRightArrow, MacKey.right, false),
+        (UIKeyCommand.inputEscape, MacKey.escape, false), ("\t", MacKey.tab, false),
+        (" ", MacKey.space, true),
     ]
 
-    private static let rawKeyCommands: [UIKeyCommand] = {
+    /// 直送模式下要攔截的（按鍵, 修飾鍵）組合；供測試與 `rawKeyCommands` 共用
+    static func rawKeyCommandSpecs() -> [(input: String, modifiers: UIKeyModifierFlags)] {
         let modifiers: [UIKeyModifierFlags] = [.shift, .control, .alternate, .command]
         let combos: [UIKeyModifierFlags] = (0..<(1 << modifiers.count)).map { mask in
             modifiers.enumerated().reduce(into: UIKeyModifierFlags()) { result, item in
@@ -276,14 +300,19 @@ final class BackspaceAwareTextField: UITextField {
             }
         }
         return rawKeys.flatMap { key in
-            combos.map { flags in
-                let command = UIKeyCommand(input: key.input, modifierFlags: flags,
-                                           action: #selector(handleRawKeyCommand(_:)))
-                command.wantsPriorityOverSystemBehavior = true
-                return command
+            combos.compactMap { flags -> (input: String, modifiers: UIKeyModifierFlags)? in
+                if key.requiresControl && !flags.contains(.control) { return nil }
+                return (key.input, flags)
             }
         }
-    }()
+    }
+
+    private static let rawKeyCommands: [UIKeyCommand] = rawKeyCommandSpecs().map { spec in
+        let command = UIKeyCommand(input: spec.input, modifierFlags: spec.modifiers,
+                                   action: #selector(handleRawKeyCommand(_:)))
+        command.wantsPriorityOverSystemBehavior = true
+        return command
+    }
 
     override var keyCommands: [UIKeyCommand]? {
         guard directMode, !composing else { return nil }

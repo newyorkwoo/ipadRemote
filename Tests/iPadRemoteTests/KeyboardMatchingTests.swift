@@ -79,3 +79,50 @@ final class KeyboardMatchingTests: XCTestCase {
         XCTAssertNil(KeyboardMatching.macSourceIndex(forIPadLanguage: "ja-JP", identifier: "ja_JP-Romaji", sources: macSources))
     }
 }
+
+/// 注音直打時文字輸入框攔截的按鍵組合：⌃Space 不可以交給 iPadOS（會跳出手寫鍵盤）
+final class DirectTypingKeyCommandTests: XCTestCase {
+    private func has(_ input: String, _ flags: UIKeyModifierFlags) -> Bool {
+        BackspaceAwareTextField.rawKeyCommandSpecs().contains { $0.input == input && $0.modifiers == flags }
+    }
+
+    func testControlSpaceCombosAreIntercepted() {
+        XCTAssertTrue(has(" ", [.control]))
+        XCTAssertTrue(has(" ", [.control, .shift]))
+        XCTAssertTrue(has(" ", [.control, .alternate]))
+        XCTAssertTrue(has(" ", [.control, .command]))
+        XCTAssertTrue(has(" ", [.control, .shift, .alternate, .command]))
+    }
+
+    /// 純空白鍵與 ⇧Space 必須留給輸入法（注音組字、選字）
+    func testPlainAndShiftSpaceAreNotIntercepted() {
+        XCTAssertFalse(has(" ", []))
+        XCTAssertFalse(has(" ", [.shift]))
+        XCTAssertFalse(has(" ", [.alternate]))
+        XCTAssertFalse(has(" ", [.command]))
+        XCTAssertFalse(has(" ", [.shift, .alternate]))
+    }
+
+    /// 原本的組合不受影響
+    func testExistingCommandsUnchanged() {
+        XCTAssertTrue(has(UIKeyCommand.inputUpArrow, []))
+        XCTAssertTrue(has(UIKeyCommand.inputLeftArrow, [.shift]))
+        XCTAssertTrue(has("\t", [.command]))
+        XCTAssertTrue(has(UIKeyCommand.inputEscape, [.control, .shift]))
+    }
+
+    /// 實際掛在輸入框上的 keyCommands 也包含 ⌃Space（直送模式、非組字中）
+    func testFieldExposesControlSpaceInDirectMode() {
+        let field = BackspaceAwareTextField(frame: .zero)
+        field.directMode = true
+        let commands = field.keyCommands ?? []
+        XCTAssertTrue(commands.contains { $0.input == " " && $0.modifierFlags == [.control] })
+        XCTAssertFalse(commands.contains { $0.input == " " && $0.modifierFlags.isEmpty })
+    }
+
+    func testFieldHasNoCommandsOutsideDirectMode() {
+        let field = BackspaceAwareTextField(frame: .zero)
+        field.directMode = false
+        XCTAssertNil(field.keyCommands)
+    }
+}

@@ -98,6 +98,9 @@ final class RemoteFlowUITests: XCTestCase {
         element("inputSourceMenu").tap()
         let zhuyin = app.buttons["注音"].firstMatch
         XCTAssertTrue(zhuyin.waitForExistence(timeout: 3), "輸入法選單應列出 Mac 的輸入法")
+        // 選單的彈出動畫期間元素已存在但還沒有可點的座標，要等到可點擊才點
+        let hittable = expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: zhuyin)
+        XCTAssertEqual(XCTWaiter.wait(for: [hittable], timeout: 3), .completed, "「注音」選單項目應可點擊")
         screenshot("輸入法選單")
         zhuyin.tap()
         expectNotice("輸入法已切換：注音")

@@ -180,6 +180,7 @@ final class RemoteClient: ObservableObject {
         racing = []
         connection = nil
         channel = nil
+        resetMoveState()
         generation += 1
         audio.stop()
         state = .idle
@@ -193,12 +194,66 @@ final class RemoteClient: ObservableObject {
     }
 
     /// App 上鎖時為 true：滑鼠、鍵盤、文字輸入一律不送出
-    var inputBlocked = false
+    var inputBlocked = false {
+        didSet { if inputBlocked { pendingMove = nil } }
+    }
+
+    // MARK: 滑鼠移動合併（跨網路時避免延遲越積越高）
+
+    /// 待送的滑鼠移動：只保留「最新」狀態，絕對座標取最後一筆，相對位移累加。
+    /// 上一筆還沒交給網路層時，新的移動併入這裡，不會排成一長串舊座標慢慢補播。
+    private var pendingMove: ClientMessage?
+    /// 已有一筆移動交給網路層、尚未回報完成
+    private var moveInFlight = false
 
     func send(_ message: ClientMessage) {
         guard state == .connected else { return }
         if inputBlocked && message.isUserInput { return }
-        channel?.send(message)
+        switch message {
+        case .mouseMove, .mouseMoveRelative:
+            queueMove(message)
+        default:
+            // 保持順序：按鍵、點擊等訊息前先把待送的移動送出去
+            if let move = pendingMove {
+                pendingMove = nil
+                channel?.send(move)
+            }
+            channel?.send(message)
+        }
+    }
+
+    private func queueMove(_ message: ClientMessage) {
+        switch (pendingMove, message) {
+        case let (.mouseMoveRelative(a, b)?, .mouseMoveRelative(dx, dy)):
+            pendingMove = .mouseMoveRelative(dx: a + dx, dy: b + dy)
+        case (.some(.mouseMove), .mouseMove), (nil, _):
+            pendingMove = message
+        default:
+            // 絕對與相對移動不能合併：先送出舊的，保持先後順序
+            if let old = pendingMove { channel?.send(old) }
+            pendingMove = message
+        }
+        if !moveInFlight { flushMove() }
+    }
+
+    private func flushMove() {
+        guard let move = pendingMove, let channel else { return }
+        pendingMove = nil
+        moveInFlight = true
+        let gen = generation
+        channel.send(move) { [weak self] in
+            DispatchQueue.main.async {
+                guard let self, gen == self.generation else { return }
+                self.moveInFlight = false
+                if self.pendingMove != nil { self.flushMove() }
+            }
+        }
+    }
+
+    /// 斷線或換連線時清掉移動狀態，避免舊連線的完成回呼影響新連線
+    private func resetMoveState() {
+        pendingMove = nil
+        moveInFlight = false
     }
 
     func wakeMac() {
@@ -263,6 +318,7 @@ final class RemoteClient: ObservableObject {
         racing.forEach { $0.cancel() }
         connection = nil
         channel = nil
+        resetMoveState()
         racing = []
         candidateRoutes = [:]
     }

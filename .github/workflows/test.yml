@@ -1,0 +1,51 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  simulation-tests:
+    name: Mac / iPad 單元測試與 FakeMac 端對端測試
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安裝 Go（libtailscale 需要 1.27.1）
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.1"
+
+      - name: 安裝 xcodegen
+        run: brew install xcodegen
+
+      # 內嵌 Tailscale 不進 git（Vendor/ 被 .gitignore），每次從 libtailscale 原始碼編譯，約 3–5 分鐘。
+      # 用快取避免重複編譯；快取 key 包含建置腳本，腳本（或 libtailscale 版本）改變時會重新編譯。
+      - name: 快取內嵌 Tailscale
+        id: tailscale-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            Vendor/CTailscale.xcframework
+            Vendor/.build
+          key: tailscale-${{ runner.os }}-${{ hashFiles('Tools/build-tailscale.sh') }}
+
+      - name: 編譯內嵌 Tailscale
+        if: steps.tailscale-cache.outputs.cache-hit != 'true'
+        run: Tools/build-tailscale.sh
+
+      - name: 執行模擬測試
+        run: Tools/run-simulation-tests.sh
+
+      - name: 上傳測試結果與截圖
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: TestResults/
+          if-no-files-found: ignore

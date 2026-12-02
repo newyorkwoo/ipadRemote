@@ -218,6 +218,8 @@ final class ClientSession {
     private var scaledDisplay: CGDirectDisplayID?
     /// 測試時不要真的改螢幕解析度
     var displayScalingEnabled = true
+    /// iPad 是否能硬體解碼 HEVC（由 videoCapabilities 告知；舊版 iPad 不送，就用 H.264）
+    private var clientSupportsHEVC = false
     private var ended = false
     private var streamGeneration = 0
     private var inputSourceObserver: NSObjectProtocol?
@@ -400,6 +402,10 @@ final class ClientSession {
             streamer.sendSkippedFrameIfNeeded()
         case let .setAudio(enabled):
             streamer.audioEnabled = enabled
+        case let .thermalHint(hot):
+            streamer.setPeerThermalHot(hot)
+        case let .videoCapabilities(hevc):
+            clientSupportsHEVC = hevc
         case .wakeDisplay:
             power.wakeDisplay()
         case .goodbye:
@@ -456,9 +462,10 @@ final class ClientSession {
         let generation = streamGeneration
         let quality = self.quality
         let displayID = self.displayID
+        let codec: VideoCodec = clientSupportsHEVC ? .hevc : .h264
         Task { [weak self, streamer] in
             do {
-                let result = try await streamer.start(displayID: displayID, quality: quality)
+                let result = try await streamer.start(displayID: displayID, quality: quality, preferredCodec: codec)
                 self?.queue.async {
                     guard let self, generation == self.streamGeneration, !self.ended else { return }
                     self.displayID = result.displayID

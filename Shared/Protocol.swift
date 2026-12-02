@@ -261,6 +261,10 @@ enum ClientMessage: Codable {
     case setAudio(enabled: Bool)
     /// 調整 Mac 螢幕解析度讓介面變大（舊版 Mac 端會忽略）
     case setInterfaceScale(InterfaceScale)
+    /// iPad 過熱狀態變化：過熱時 Mac 把串流降到 30 fps（舊版 Mac 端會忽略）
+    case thermalHint(hot: Bool)
+    /// iPad 能否硬體解碼 HEVC。須在 hello 之前送出；舊版 Mac 會忽略，維持 H.264
+    case videoCapabilities(hevc: Bool)
     case wakeDisplay
     case goodbye
 }

@@ -89,6 +89,7 @@ final class RemoteClient: ObservableObject {
     private var pendingTailnetDials = 0
     private var tailnetObserver: AnyCancellable?
     private var tailnetPeersObserver: AnyCancellable?
+    private var thermalObserver: NSObjectProtocol?
     private var tlsFailures = 0
     private var userStopped = true
     private var hasConnectedOnce = false
@@ -133,6 +134,12 @@ final class RemoteClient: ObservableObject {
         tailnetPeersObserver = tailnet?.$peers.sink { [weak self] _ in
             DispatchQueue.main.async { self?.objectWillChange.send() }
         }
+        // iPad 過熱時請 Mac 降到 30 fps（編碼與解碼都省工）；降溫後會再通知一次
+        thermalObserver = NotificationCenter.default.addObserver(
+            forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.sendThermalHint()
+        }
     }
 
     /// 連線路徑的顯示文字，例如「區網」「Tailscale 直連」「Tailscale 中繼（tyo）」
@@ -153,6 +160,7 @@ final class RemoteClient: ObservableObject {
         heartbeat?.invalidate()
         pathMonitor?.cancel()
         connection?.cancel()
+        if let thermalObserver { NotificationCenter.default.removeObserver(thermalObserver) }
     }
 
     // MARK: 公開操作
@@ -475,6 +483,8 @@ final class RemoteClient: ObservableObject {
            let proof = SecureTransport.deviceProof(key: credential.key, connection: connection) {
             channel.send(ClientMessage.identify(deviceID: credential.deviceID, proof: proof))
         }
+        // 必須在 hello 之前告訴 Mac 能否解碼 HEVC（Mac 在收到 hello 後才開始串流）
+        channel.send(ClientMessage.videoCapabilities(hevc: VideoRenderer.supportsHardwareHEVC))
         channel.send(ClientMessage.hello(clientName: UIDevice.current.name,
                                          protocolVersion: RemoteConstants.protocolVersion,
                                          quality: quality,
@@ -483,7 +493,15 @@ final class RemoteClient: ObservableObject {
         if interfaceScale != .native {
             channel.send(ClientMessage.setInterfaceScale(interfaceScale))
         }
+        // 新連線的 Mac 預設不節流，把目前的發熱狀態告訴它
+        channel.send(ClientMessage.thermalHint(hot: ThermalPolicy.isHot(ProcessInfo.processInfo.thermalState)))
         audio.reset()
+    }
+
+    /// 發熱狀態改變時通知 Mac（只在已連線時送；連線建立時已由 connect 送過一次）
+    private func sendThermalHint() {
+        guard state == .connected else { return }
+        channel?.send(ClientMessage.thermalHint(hot: ThermalPolicy.isHot(ProcessInfo.processInfo.thermalState)))
     }
 
     static let noRouteHint = "iPad 與 Mac 不在同一個網路時，請在 Mac 選單列與這台 iPad 的「跨網路連線」登入同一個帳號。"

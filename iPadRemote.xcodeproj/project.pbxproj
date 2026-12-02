@@ -35,9 +35,11 @@
 		5BF020D0A686026CC52AE6E8 /* AppLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4B62F1C37028E287C11AC9E /* AppLock.swift */; };
 		5C58F7979871F307AC3D8544 /* GlassStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 298793FC76AE8905C58BFA69 /* GlassStyle.swift */; };
 		5E5D37E24B37239B323E50A6 /* SecureChannelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1B431AD9787E1269E9408C5 /* SecureChannelTests.swift */; };
+		6998B1E4DB547DF82018B907 /* ThermalPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF79802DA012BAE0AA1B5247 /* ThermalPolicy.swift */; };
 		6BC8DCAF5EF672ACF05138DA /* Framing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 287288382D265C12B460059F /* Framing.swift */; };
 		6EC117A58F4E81205253F87A /* AudioCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03A50E0F3A723D11F567B50A /* AudioCodec.swift */; };
 		720912F9A43B55C239300021 /* VideoPacket.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4BF64E2D60B9F34F6D1F306 /* VideoPacket.swift */; };
+		7330EDC4A321B6C31E97236B /* FrameGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB75D60C1B4540C137B05911 /* FrameGate.swift */; };
 		749C4EDEB28C0525FD7714F0 /* DeviceEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D139D0C3A08A1FD46C92E80D /* DeviceEditorView.swift */; };
 		74B3BF00B359B1367AC5ECA2 /* h264_1280x720.bin in Resources */ = {isa = PBXBuildFile; fileRef = DE77512A18C7ABD1A1D71E1D /* h264_1280x720.bin */; };
 		7503B57F4D0BBE25BC8A122B /* CTailscale.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 19D6F057E8F35EC4594F6829 /* CTailscale.xcframework */; };
@@ -46,6 +48,8 @@
 		800F9AC708C7C74B39A31C51 /* LiveTextField.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0AB10534379AD1CC0625C29 /* LiveTextField.swift */; };
 		84A43A71FC44E9CFB9C54240 /* DisplayScaler.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2E4E6EEC1B7B2C510D55997 /* DisplayScaler.swift */; };
 		8626EC4F68D42E01DECA8DE5 /* SecureTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54AB2732E21DF3ECC5A4B965 /* SecureTransport.swift */; };
+		8928C0869C30F312F7F4CEB0 /* VideoCodecTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 640B5580A714D2AD510FA626 /* VideoCodecTests.swift */; };
+		8930D0995C257E2B773FDBFD /* ThermalPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF79802DA012BAE0AA1B5247 /* ThermalPolicy.swift */; };
 		89FA5F5332D10C64387EEAC8 /* VideoPacket.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4BF64E2D60B9F34F6D1F306 /* VideoPacket.swift */; };
 		8ADE1B56E640546BAAA89B86 /* RemoteFlowUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45BBA8EB575CC0A88FE670E2 /* RemoteFlowUITests.swift */; };
 		8E67C653AAFF678DF0796AC9 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8BEBA8491699CCB4311F8F68 /* Assets.xcassets */; };
@@ -56,6 +60,7 @@
 		9AE686FEED96BA54E370E1F2 /* TailnetNode.swift in Sources */ = {isa = PBXBuildFile; fileRef = F82030708FEFEF40B56FFDA8 /* TailnetNode.swift */; };
 		9DD7E39557D5F3A250573C44 /* RemoteClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24DB1214AB3EA97ED52A8893 /* RemoteClient.swift */; };
 		A0D7509633FD7C12A272D611 /* InputSourceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A09A57144140739F4BEF25A /* InputSourceManager.swift */; };
+		A12EC2A85F18C003818A0AA1 /* ThermalThrottleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB399C817AFC273A078B8C48 /* ThermalThrottleTests.swift */; };
 		A7F3B9DE98B7482A36C80BE6 /* H264Encoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BC04C77670BAE56EFFF4312 /* H264Encoder.swift */; };
 		A9833D593B7D16DA0B3D7DC9 /* KeyMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EBFB7DC55206ABBF3DC3867 /* KeyMap.swift */; };
 		AA6958259DFE940F9D1757EC /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9F149A69F9E768E23439FC70 /* Assets.xcassets */; };
@@ -65,11 +70,13 @@
 		AD034DC61ACCFEBF8B8FBD16 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = BBA6277DBB50631B9023528B /* PrivacyInfo.xcprivacy */; };
 		AD3B750FFBD1CD508F74A225 /* Framing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 287288382D265C12B460059F /* Framing.swift */; };
 		ADA9A3DF99A619BFFC2F15D0 /* RemoteServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5622AFD114398B13C11EFB9 /* RemoteServer.swift */; };
+		B1430F0446128B3C25FC0BF1 /* FrameGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB75D60C1B4540C137B05911 /* FrameGate.swift */; };
 		B8F11FDE428EC25F9B1AEA4A /* VideoPacket.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4BF64E2D60B9F34F6D1F306 /* VideoPacket.swift */; };
 		B918F9D9EC37DC1F9F2B339B /* WakeOnLAN.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FE34D03FC7C18A6D7E0F87B /* WakeOnLAN.swift */; };
 		BEE1EE0BB1355E31C88212BB /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = A58108BCEAC602FE2F326BEF /* Keychain.swift */; };
 		C0E66804EC2AE6B2C2387784 /* Locked.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB533AACBA66498B47A3CB15 /* Locked.swift */; };
 		C17AC7E4E771CA2C1DDF7F9B /* TailnetDialer.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2308D3805D439C0AD699860 /* TailnetDialer.swift */; };
+		C35C1F23378A9F36BC606CD4 /* ThermalPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF79802DA012BAE0AA1B5247 /* ThermalPolicy.swift */; };
 		C4523B8564333E91E76A0F40 /* DisplayScalerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 234A2E57FB9A20344AFB5215 /* DisplayScalerTests.swift */; };
 		C57100201763F6FEB14A9390 /* AudioCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03A50E0F3A723D11F567B50A /* AudioCodec.swift */; };
 		C5BEE4DFD569DB6AEA9DA9E6 /* DisplayScaler.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2E4E6EEC1B7B2C510D55997 /* DisplayScaler.swift */; };
@@ -89,6 +96,7 @@
 		F288F8B7A1ADA3EBEE574F5A /* TCPBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = E27C660A7803CA297FFCDE00 /* TCPBridge.swift */; };
 		F55C05DE097D5113CF3C5F59 /* SecureTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54AB2732E21DF3ECC5A4B965 /* SecureTransport.swift */; };
 		F8F1465011CD0135B5BE1932 /* TCPBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = E27C660A7803CA297FFCDE00 /* TCPBridge.swift */; };
+		F917E6D0F05C987E17B66FF1 /* InputSourceRoutingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 277532E0F14F535CCE017D9C /* InputSourceRoutingTests.swift */; };
 		FA955C8075AF17A336B2F582 /* RemoteServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5622AFD114398B13C11EFB9 /* RemoteServer.swift */; };
 		FAE4B9AF5A095F39C9D0B693 /* H264Encoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BC04C77670BAE56EFFF4312 /* H264Encoder.swift */; };
 		FD8010E57028A4A9A04A69A2 /* Protocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0228484B08C0D516E21B494 /* Protocol.swift */; };
@@ -123,6 +131,7 @@
 		246CD4F1BE4F4481D02EFB7F /* RemoteSessionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteSessionView.swift; sourceTree = "<group>"; };
 		24DB1214AB3EA97ED52A8893 /* RemoteClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteClient.swift; sourceTree = "<group>"; };
 		25A2217DEA9337AFEF73BE04 /* TestHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestHelpers.swift; sourceTree = "<group>"; };
+		277532E0F14F535CCE017D9C /* InputSourceRoutingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputSourceRoutingTests.swift; sourceTree = "<group>"; };
 		287288382D265C12B460059F /* Framing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Framing.swift; sourceTree = "<group>"; };
 		298793FC76AE8905C58BFA69 /* GlassStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassStyle.swift; sourceTree = "<group>"; };
 		2BC04C77670BAE56EFFF4312 /* H264Encoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = H264Encoder.swift; sourceTree = "<group>"; };
@@ -136,6 +145,7 @@
 		56E2869F617F63FF832191A6 /* AudioPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioPlayer.swift; sourceTree = "<group>"; };
 		5F94085571CFA64098BB83D7 /* iPadRemote.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = iPadRemote.entitlements; sourceTree = "<group>"; };
 		61962F5D871C54164C3A41AC /* KeyboardMatchingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardMatchingTests.swift; sourceTree = "<group>"; };
+		640B5580A714D2AD510FA626 /* VideoCodecTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoCodecTests.swift; sourceTree = "<group>"; };
 		6C24B1D09167E05C9E51A7FD /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		6F2ACE6C64FE3233724F6780 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		7857BF24031A540447E880BD /* h264_640x400.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = h264_640x400.bin; sourceTree = "<group>"; };
@@ -161,9 +171,12 @@
 		B74283D447CA5A18D27F21ED /* TailnetGateway.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TailnetGateway.swift; sourceTree = "<group>"; };
 		B8C2B7C6E791410D8D762D67 /* iPadRemoteApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iPadRemoteApp.swift; sourceTree = "<group>"; };
 		BBA6277DBB50631B9023528B /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		BF79802DA012BAE0AA1B5247 /* ThermalPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThermalPolicy.swift; sourceTree = "<group>"; };
 		C2308D3805D439C0AD699860 /* TailnetDialer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TailnetDialer.swift; sourceTree = "<group>"; };
 		CB759394A470B2CF1CA20C1E /* TailnetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TailnetTests.swift; sourceTree = "<group>"; };
 		D139D0C3A08A1FD46C92E80D /* DeviceEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceEditorView.swift; sourceTree = "<group>"; };
+		DB399C817AFC273A078B8C48 /* ThermalThrottleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThermalThrottleTests.swift; sourceTree = "<group>"; };
+		DB75D60C1B4540C137B05911 /* FrameGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameGate.swift; sourceTree = "<group>"; };
 		DE77512A18C7ABD1A1D71E1D /* h264_1280x720.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = h264_1280x720.bin; sourceTree = "<group>"; };
 		E27C660A7803CA297FFCDE00 /* TCPBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TCPBridge.swift; sourceTree = "<group>"; };
 		E48E5AF727C97E3764AB2570 /* PairedDevices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairedDevices.swift; sourceTree = "<group>"; };
@@ -203,11 +216,14 @@
 			children = (
 				EAF75F6A5DACC42C00F2AD0D /* AudioTests.swift */,
 				234A2E57FB9A20344AFB5215 /* DisplayScalerTests.swift */,
+				277532E0F14F535CCE017D9C /* InputSourceRoutingTests.swift */,
 				8042F236626D619C1CCA1029 /* MacSystemTests.swift */,
 				F3B9F5A2A93502D8D3E5787A /* ProtocolTests.swift */,
 				B1B431AD9787E1269E9408C5 /* SecureChannelTests.swift */,
 				CB759394A470B2CF1CA20C1E /* TailnetTests.swift */,
 				25A2217DEA9337AFEF73BE04 /* TestHelpers.swift */,
+				DB399C817AFC273A078B8C48 /* ThermalThrottleTests.swift */,
+				640B5580A714D2AD510FA626 /* VideoCodecTests.swift */,
 			);
 			path = MacCoreTests;
 			sourceTree = "<group>";
@@ -289,6 +305,7 @@
 				F0228484B08C0D516E21B494 /* Protocol.swift */,
 				54AB2732E21DF3ECC5A4B965 /* SecureTransport.swift */,
 				E27C660A7803CA297FFCDE00 /* TCPBridge.swift */,
+				BF79802DA012BAE0AA1B5247 /* ThermalPolicy.swift */,
 				B4BF64E2D60B9F34F6D1F306 /* VideoPacket.swift */,
 			);
 			path = Shared;
@@ -379,6 +396,7 @@
 				8753CCF1B7FAF0BD3E0DE88F /* AgentController.swift */,
 				9F149A69F9E768E23439FC70 /* Assets.xcassets */,
 				B2E4E6EEC1B7B2C510D55997 /* DisplayScaler.swift */,
+				DB75D60C1B4540C137B05911 /* FrameGate.swift */,
 				2BC04C77670BAE56EFFF4312 /* H264Encoder.swift */,
 				6F2ACE6C64FE3233724F6780 /* Info.plist */,
 				A84D1A3E31E27254305B8553 /* InputInjector.swift */,
@@ -603,10 +621,12 @@
 				D9AF8B2D64AA6B5F82702A81 /* AudioTests.swift in Sources */,
 				84A43A71FC44E9CFB9C54240 /* DisplayScaler.swift in Sources */,
 				C4523B8564333E91E76A0F40 /* DisplayScalerTests.swift in Sources */,
+				B1430F0446128B3C25FC0BF1 /* FrameGate.swift in Sources */,
 				AD3B750FFBD1CD508F74A225 /* Framing.swift in Sources */,
 				A7F3B9DE98B7482A36C80BE6 /* H264Encoder.swift in Sources */,
 				E75E249A2F60559929BBAB91 /* InputInjector.swift in Sources */,
 				AB1EBC4D31C3370A448E8E7F /* InputSourceManager.swift in Sources */,
+				F917E6D0F05C987E17B66FF1 /* InputSourceRoutingTests.swift in Sources */,
 				CCE47CF9E27BA04AC4EE08F1 /* Keychain.swift in Sources */,
 				8ECF241877BBEC557D217457 /* Locked.swift in Sources */,
 				CBC53D673518CAC10D6B97DC /* MacSystemTests.swift in Sources */,
@@ -622,6 +642,9 @@
 				F288F8B7A1ADA3EBEE574F5A /* TCPBridge.swift in Sources */,
 				E85BEE522CCB71616B9D6240 /* TailnetTests.swift in Sources */,
 				0C86113A2A7E2B96B596C767 /* TestHelpers.swift in Sources */,
+				C35C1F23378A9F36BC606CD4 /* ThermalPolicy.swift in Sources */,
+				A12EC2A85F18C003818A0AA1 /* ThermalThrottleTests.swift in Sources */,
+				8928C0869C30F312F7F4CEB0 /* VideoCodecTests.swift in Sources */,
 				89FA5F5332D10C64387EEAC8 /* VideoPacket.swift in Sources */,
 				91C14058E78CD7132CBA4F46 /* WindowActivator.swift in Sources */,
 			);
@@ -634,6 +657,7 @@
 				29AAF0BFF9ACE53D2381FA50 /* AgentController.swift in Sources */,
 				C57100201763F6FEB14A9390 /* AudioCodec.swift in Sources */,
 				C5BEE4DFD569DB6AEA9DA9E6 /* DisplayScaler.swift in Sources */,
+				7330EDC4A321B6C31E97236B /* FrameGate.swift in Sources */,
 				6BC8DCAF5EF672ACF05138DA /* Framing.swift in Sources */,
 				FAE4B9AF5A095F39C9D0B693 /* H264Encoder.swift in Sources */,
 				2137FD01794BEC438559273D /* InputInjector.swift in Sources */,
@@ -651,6 +675,7 @@
 				F8F1465011CD0135B5BE1932 /* TCPBridge.swift in Sources */,
 				0AA0992F70AA24F4F8A1C649 /* TailnetGateway.swift in Sources */,
 				CFE142C42276E5BA3E61FC15 /* TailnetNode.swift in Sources */,
+				8930D0995C257E2B773FDBFD /* ThermalPolicy.swift in Sources */,
 				720912F9A43B55C239300021 /* VideoPacket.swift in Sources */,
 				3267B766BBE2BAE53CA6FA2C /* WindowActivator.swift in Sources */,
 			);
@@ -682,6 +707,7 @@
 				32D1C1AB2DD3160434C5B207 /* TCPBridge.swift in Sources */,
 				C17AC7E4E771CA2C1DDF7F9B /* TailnetDialer.swift in Sources */,
 				9AE686FEED96BA54E370E1F2 /* TailnetNode.swift in Sources */,
+				6998B1E4DB547DF82018B907 /* ThermalPolicy.swift in Sources */,
 				B8F11FDE428EC25F9B1AEA4A /* VideoPacket.swift in Sources */,
 				E3FB01890F488AD0C47D9EC8 /* VideoRenderer.swift in Sources */,
 				B918F9D9EC37DC1F9F2B339B /* WakeOnLAN.swift in Sources */,

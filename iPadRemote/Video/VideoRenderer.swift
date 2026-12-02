@@ -1,8 +1,9 @@
 import Foundation
 import AVFoundation
 import UIKit
+import VideoToolbox
 
-/// H.264 封包 → CMSampleBuffer → AVSampleBufferDisplayLayer（硬體解碼、低延遲）
+/// H.264 / HEVC 封包 → CMSampleBuffer → AVSampleBufferDisplayLayer（硬體解碼、低延遲）
 final class VideoRenderer {
     let displayLayer = AVSampleBufferDisplayLayer()
     var onSizeChange: ((CGSize) -> Void)?
@@ -35,7 +36,7 @@ final class VideoRenderer {
         }
 
         if packet.isKeyframe, !packet.parameterSets.isEmpty,
-           let newFormat = makeFormat(packet.parameterSets) {
+           let newFormat = makeFormat(packet.parameterSets, hevc: packet.isHEVC) {
             if format == nil || !CMFormatDescriptionEqual(format!, otherFormatDescription: newFormat) {
                 format = newFormat
                 let dims = CMVideoFormatDescriptionGetDimensions(newFormat)
@@ -52,7 +53,12 @@ final class VideoRenderer {
         renderer.enqueue(sample)
     }
 
-    private func makeFormat(_ sets: [Data]) -> CMVideoFormatDescription? {
+    /// 這台 iPad 能否硬體解碼 HEVC（連線時告訴 Mac，Mac 才會使用 HEVC）
+    static var supportsHardwareHEVC: Bool {
+        VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)
+    }
+
+    private func makeFormat(_ sets: [Data], hevc: Bool) -> CMVideoFormatDescription? {
         let pointers = sets.map { data -> UnsafeMutablePointer<UInt8> in
             let p = UnsafeMutablePointer<UInt8>.allocate(capacity: data.count)
             data.copyBytes(to: p, count: data.count)
@@ -62,13 +68,22 @@ final class VideoRenderer {
         let constPointers = pointers.map { UnsafePointer($0) }
         let sizes = sets.map(\.count)
         var format: CMFormatDescription?
-        let status = CMVideoFormatDescriptionCreateFromH264ParameterSets(
-            allocator: kCFAllocatorDefault,
-            parameterSetCount: sets.count,
-            parameterSetPointers: constPointers,
-            parameterSetSizes: sizes,
-            nalUnitHeaderLength: 4,
-            formatDescriptionOut: &format)
+        let status = hevc
+            ? CMVideoFormatDescriptionCreateFromHEVCParameterSets(
+                allocator: kCFAllocatorDefault,
+                parameterSetCount: sets.count,
+                parameterSetPointers: constPointers,
+                parameterSetSizes: sizes,
+                nalUnitHeaderLength: 4,
+                extensions: nil,
+                formatDescriptionOut: &format)
+            : CMVideoFormatDescriptionCreateFromH264ParameterSets(
+                allocator: kCFAllocatorDefault,
+                parameterSetCount: sets.count,
+                parameterSetPointers: constPointers,
+                parameterSetSizes: sizes,
+                nalUnitHeaderLength: 4,
+                formatDescriptionOut: &format)
         return status == noErr ? format : nil
     }
 

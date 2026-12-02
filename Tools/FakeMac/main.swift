@@ -209,6 +209,10 @@ final class FakeMac {
             notice("🔍 介面大小：\(scale.title)")
         case .setAudio(let enabled):
             log(enabled ? "🔊 iPad 開啟聲音" : "🔇 iPad 關閉聲音")
+        case .thermalHint(let hot):
+            log(hot ? "🌡 iPad 過熱，請求 30 fps" : "🌡 iPad 溫度恢復")
+        case .videoCapabilities(let hevc):
+            log(hevc ? "🎞 iPad 支援 HEVC" : "🎞 iPad 只支援 H.264")
         case .goodbye:
             log("👋 iPad 結束連線")
             ch.connection.cancel()

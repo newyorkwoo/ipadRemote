@@ -56,6 +56,8 @@ final class MessageCodingTests: XCTestCase {
             .selectDisplay(id: 2), .setQuality(.balanced), .requestKeyframe, .wakeDisplay, .goodbye,
             .setAudio(enabled: true), .setAudio(enabled: false), .videoAck(count: 1),
             .setInterfaceScale(.native), .setInterfaceScale(.larger),
+            .thermalHint(hot: true), .thermalHint(hot: false),
+            .videoCapabilities(hevc: true), .videoCapabilities(hevc: false),
         ]
         for message in messages {
             XCTAssertTrue(try roundTrip(message), "\(message)")

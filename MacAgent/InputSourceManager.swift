@@ -39,6 +39,18 @@ enum InputSourceManager {
         return TISSelectInputSource(source) == noErr
     }
 
+    /// 目前 Mac 使用的輸入法 ID（例如 com.apple.inputmethod.TCIM.Zhuyin）
+    static func currentSourceID() -> String? {
+        let source = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
+        guard let raw = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else { return nil }
+        return Unmanaged<CFString>.fromOpaque(raw).takeUnretainedValue() as String
+    }
+
+    /// 是否為會組字的輸入法（注音、倉頡、拼音等）。這類輸入法需要原始按鍵，不能收到已經算好的字元
+    static func isComposingIME(_ id: String?) -> Bool {
+        id?.hasPrefix("com.apple.inputmethod.") ?? false
+    }
+
     static let zhuyinID = "com.apple.inputmethod.TCIM.Zhuyin"
     static let abcID = "com.apple.keylayout.ABC"
 

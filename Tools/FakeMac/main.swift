@@ -187,6 +187,13 @@ final class FakeMac {
             for j in sources.indices { sources[j].isSelected = j == (i + 1) % sources.count }
             ch.send(ServerMessage.inputSources(sources))
             notice("🌐 輸入法已切換：\(currentSource)")
+        case .toggleChineseEnglish:
+            // 與 Mac 端 InputSourceManager.toggleChineseEnglish 相同：ABC ⇄ 注音
+            let target = sources.first(where: \.isSelected)?.id == "com.apple.keylayout.ABC"
+                ? "com.apple.inputmethod.TCIM.Zhuyin" : "com.apple.keylayout.ABC"
+            for i in sources.indices { sources[i].isSelected = sources[i].id == target }
+            ch.send(ServerMessage.inputSources(sources))
+            notice("🌐 輸入法已切換：\(currentSource)")
         case .selectDisplay(let id):
             log("🖥 選擇螢幕 \(id)")
         case .setQuality(let q):

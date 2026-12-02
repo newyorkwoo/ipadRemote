@@ -128,7 +128,8 @@ final class MagicPacketListener {
     var onPacket: ((Data) -> Void)?
 
     init(port: UInt16) {
-        fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+        let fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+        self.fd = fd
         var reuse: Int32 = 1
         setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, socklen_t(MemoryLayout<Int32>.size))
         var addr = sockaddr_in()
@@ -140,7 +141,6 @@ final class MagicPacketListener {
         }
         var timeout = timeval(tv_sec: 0, tv_usec: 200_000)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
-        let fd = self.fd
         Thread.detachNewThread { [weak self] in
             var buffer = [UInt8](repeating: 0, count: 2048)
             while let self {

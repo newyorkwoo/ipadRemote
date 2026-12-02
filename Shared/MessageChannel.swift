@@ -44,9 +44,10 @@ final class MessageChannel {
         }
     }
 
-    func send<T: Encodable>(_ value: T) {
+    /// completion：資料已交給網路層（或失敗）後呼叫，在連線的佇列上執行
+    func send<T: Encodable>(_ value: T, completion: (() -> Void)? = nil) {
         guard let data = try? encoder.encode(value) else { return }
-        send(data, type: .control, completion: nil)
+        send(data, type: .control, completion: completion)
     }
 
     /// sent：資料已交給網路層後呼叫

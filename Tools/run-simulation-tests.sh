@@ -61,13 +61,16 @@ if [ -d "$WORK/ui.xcresult" ]; then
   mkdir -p "$OUT/screenshots"
   if [ -f "$WORK/att/manifest.json" ]; then
     /usr/bin/python3 - "$WORK/att" "$OUT/screenshots" <<'PY'
-import json, shutil, sys, os
+import json, re, shutil, sys, os
 src, dst = sys.argv[1], sys.argv[2]
 for test in json.load(open(os.path.join(src, "manifest.json"))):
     for a in test.get("attachments", []):
         name = a.get("suggestedHumanReadableName") or a["exportedFileName"]
         label = name.split("_0_")[0] if "_0_" in name else os.path.splitext(name)[0]
-        shutil.copy(os.path.join(src, a["exportedFileName"]), os.path.join(dst, label + ".png"))
+        # artifact 檔名不允許 " : * ? < > | 等字元（例如 XCTest 失敗時附上的 Debug description）
+        label = re.sub(r'[\\/:*?"<>|\r\n]', "_", label).strip()[:120] or "attachment"
+        ext = os.path.splitext(a["exportedFileName"])[1] or ".png"   # 保留原本的副檔名（影片、文字不強制存成 .png）
+        shutil.copy(os.path.join(src, a["exportedFileName"]), os.path.join(dst, label + ext))
 PY
   fi
 fi

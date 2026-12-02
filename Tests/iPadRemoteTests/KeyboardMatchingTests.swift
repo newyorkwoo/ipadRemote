@@ -28,10 +28,20 @@ final class KeyboardMatchingTests: XCTestCase {
                                                   candidates: iPadKeyboards), 4)
     }
 
-    /// 識別字串取不到時，只比對語言也能找到繁中鍵盤
-    func testFallsBackToLanguageOnly() {
+    /// 識別字串取不到時無法分辨注音與手寫：不強制切換，避免跳到手寫
+    func testNoIdentifiersDoesNotGuessHandwriting() {
         let noIDs = iPadKeyboards.map { ($0.language, "") }
-        XCTAssertEqual(KeyboardMatching.bestIndex(forMacSource: "com.apple.inputmethod.TCIM.Zhuyin", candidates: noIDs), 1)
+        XCTAssertNil(KeyboardMatching.bestIndex(forMacSource: "com.apple.inputmethod.TCIM.Zhuyin", candidates: noIDs))
+    }
+
+    /// iPad 只加了手寫與倉頡、沒有注音：Mac 切到注音時不可以跳到手寫
+    func testMissingZhuyinNeverPicksHandwriting() {
+        let noZhuyin: [(language: String, identifier: String)] = [
+            ("zh-Hant", "zh_Hant-HWR@sw=HWR"),
+            ("zh-Hant", "zh_Hant-Cangjie@sw=Cangjie;hw=Automatic"),
+        ]
+        XCTAssertNil(KeyboardMatching.bestIndex(forMacSource: "com.apple.inputmethod.TCIM.Zhuyin", candidates: noZhuyin))
+        XCTAssertEqual(KeyboardMatching.bestIndex(forMacSource: "com.apple.inputmethod.TCIM.Cangjie", candidates: noZhuyin), 1)
     }
 
     /// iPad 沒有加入對應的鍵盤或不認得的輸入法：不強制切換
@@ -67,5 +77,52 @@ final class KeyboardMatchingTests: XCTestCase {
     func testEmojiOrMissingMacSourceDoesNothing() {
         XCTAssertNil(KeyboardMatching.macSourceIndex(forIPadLanguage: "emoji", identifier: "emoji@sw=Emoji", sources: macSources))
         XCTAssertNil(KeyboardMatching.macSourceIndex(forIPadLanguage: "ja-JP", identifier: "ja_JP-Romaji", sources: macSources))
+    }
+}
+
+/// 注音直打時文字輸入框攔截的按鍵組合：⌃Space 不可以交給 iPadOS（會跳出手寫鍵盤）
+final class DirectTypingKeyCommandTests: XCTestCase {
+    private func has(_ input: String, _ flags: UIKeyModifierFlags) -> Bool {
+        BackspaceAwareTextField.rawKeyCommandSpecs().contains { $0.input == input && $0.modifiers == flags }
+    }
+
+    func testControlSpaceCombosAreIntercepted() {
+        XCTAssertTrue(has(" ", [.control]))
+        XCTAssertTrue(has(" ", [.control, .shift]))
+        XCTAssertTrue(has(" ", [.control, .alternate]))
+        XCTAssertTrue(has(" ", [.control, .command]))
+        XCTAssertTrue(has(" ", [.control, .shift, .alternate, .command]))
+    }
+
+    /// 純空白鍵與 ⇧Space 必須留給輸入法（注音組字、選字）
+    func testPlainAndShiftSpaceAreNotIntercepted() {
+        XCTAssertFalse(has(" ", []))
+        XCTAssertFalse(has(" ", [.shift]))
+        XCTAssertFalse(has(" ", [.alternate]))
+        XCTAssertFalse(has(" ", [.command]))
+        XCTAssertFalse(has(" ", [.shift, .alternate]))
+    }
+
+    /// 原本的組合不受影響
+    func testExistingCommandsUnchanged() {
+        XCTAssertTrue(has(UIKeyCommand.inputUpArrow, []))
+        XCTAssertTrue(has(UIKeyCommand.inputLeftArrow, [.shift]))
+        XCTAssertTrue(has("\t", [.command]))
+        XCTAssertTrue(has(UIKeyCommand.inputEscape, [.control, .shift]))
+    }
+
+    /// 實際掛在輸入框上的 keyCommands 也包含 ⌃Space（直送模式、非組字中）
+    func testFieldExposesControlSpaceInDirectMode() {
+        let field = BackspaceAwareTextField(frame: .zero)
+        field.directMode = true
+        let commands = field.keyCommands ?? []
+        XCTAssertTrue(commands.contains { $0.input == " " && $0.modifierFlags == [.control] })
+        XCTAssertFalse(commands.contains { $0.input == " " && $0.modifierFlags.isEmpty })
+    }
+
+    func testFieldHasNoCommandsOutsideDirectMode() {
+        let field = BackspaceAwareTextField(frame: .zero)
+        field.directMode = false
+        XCTAssertNil(field.keyCommands)
     }
 }

@@ -44,11 +44,18 @@ enum KeyboardMatching {
             let l = candidates[$0].language.lowercased()
             return l == lang || l.hasPrefix(lang + "-") || l.hasPrefix(lang + "_")
         }
-        if let keyword = target.keyword?.lowercased(),
-           let exact = matching.first(where: { candidates[$0].identifier.lowercased().contains(keyword) }) {
-            return exact
+        // 手寫（HWR）同樣是 zh-Hant，絕不能當成注音 / 倉頡的替代品
+        let notHandwriting = matching.filter { !isHandwriting(candidates[$0].identifier) }
+        if let keyword = target.keyword?.lowercased() {
+            // 指定了鍵盤種類（注音、倉頡…）就只接受該種類；iPad 沒加入時不強制切換
+            return notHandwriting.first(where: { candidates[$0].identifier.lowercased().contains(keyword) })
         }
-        return matching.first
+        return notHandwriting.first
+    }
+
+    /// 手寫鍵盤（zh_Hant-HWR…）的識別字串
+    static func isHandwriting(_ identifier: String) -> Bool {
+        identifier.lowercased().contains("hwr") || identifier.lowercased().contains("handwrit")
     }
 
     /// 反方向：使用者在 iPad 鍵盤上按地球鍵換了鍵盤 → 找出 Mac 上對應的輸入法。

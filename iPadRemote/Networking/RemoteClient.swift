@@ -18,7 +18,15 @@ final class RemoteClient: ObservableObject {
         var accessibility = true
     }
 
+    /// 目前採用的連線路徑：區網直連，或經內嵌 Tailscale 的 tailnet 位址
+    enum ConnectionRoute: Equatable {
+        case lan
+        case tailnet(ip: String)
+    }
+
     @Published private(set) var state: State = .idle
+    /// 已連上時的連線路徑（顯示用）
+    @Published private(set) var route: ConnectionRoute?
     @Published private(set) var device: SavedMac
     @Published private(set) var hostInfo: HostInfo?
     @Published private(set) var inputSources: [InputSourceInfo] = []
@@ -63,6 +71,8 @@ final class RemoteClient: ObservableObject {
     private let tailnet: TailnetController?
     private var connection: NWConnection?
     private var racing: [NWConnection] = []
+    /// 每個候選連線走的路徑（候選連線被採用時才會用到）
+    private var candidateRoutes: [ObjectIdentifier: ConnectionRoute] = [:]
     private var channel: MessageChannel?
     private var generation = 0 {
         didSet { media.withLock { $0.generation = generation } }
@@ -78,6 +88,7 @@ final class RemoteClient: ObservableObject {
     private var raceLastError: NWError?
     private var pendingTailnetDials = 0
     private var tailnetObserver: AnyCancellable?
+    private var tailnetPeersObserver: AnyCancellable?
     private var tlsFailures = 0
     private var userStopped = true
     private var hasConnectedOnce = false
@@ -88,10 +99,14 @@ final class RemoteClient: ObservableObject {
     private var lastPathSatisfied = true
     private var pingSentAt: [UInt64: Date] = [:]
     private var nextPingID: UInt64 = 0
+    /// 最近的 RTT 樣本（毫秒），顯示中位數以減少單次量測的跳動
+    private var rttSamples: [Int] = []
     private var lastKeyframeRequest = Date.distantPast
     private let decoder = JSONDecoder()
 
-    private static let heartbeatInterval: TimeInterval = 2
+    /// 每 0.25 秒送一次 ping：同時是存活偵測，也讓 Wi‑Fi 電台保持醒著（閒置後第一個操作才不會多等）
+    private static let heartbeatInterval: TimeInterval = 0.25
+    private static let rttWindow = 20
     private static let deadAfter: TimeInterval = 7
     private static let connectTimeout: TimeInterval = 8
 
@@ -113,6 +128,24 @@ final class RemoteClient: ObservableObject {
                 self.attempt = 0
                 self.openConnection()
             }
+        }
+        // 對端的直連／中繼狀態會變，通知畫面重新計算連線路徑的文字
+        tailnetPeersObserver = tailnet?.$peers.sink { [weak self] _ in
+            DispatchQueue.main.async { self?.objectWillChange.send() }
+        }
+    }
+
+    /// 連線路徑的顯示文字，例如「區網」「Tailscale 直連」「Tailscale 中繼（tyo）」
+    var routeDescription: String? {
+        guard state == .connected, let route else { return nil }
+        switch route {
+        case .lan:
+            return "區網"
+        case .tailnet(let ip):
+            let peer = tailnet?.peers.first { $0.ipv4 == ip }
+            if peer?.directAddress != nil { return "Tailscale 直連" }
+            if let relay = peer?.relay { return "Tailscale 中繼（\(relay)）" }
+            return "Tailscale"
         }
     }
 
@@ -147,6 +180,7 @@ final class RemoteClient: ObservableObject {
         racing = []
         connection = nil
         channel = nil
+        resetMoveState()
         generation += 1
         audio.stop()
         state = .idle
@@ -160,12 +194,66 @@ final class RemoteClient: ObservableObject {
     }
 
     /// App 上鎖時為 true：滑鼠、鍵盤、文字輸入一律不送出
-    var inputBlocked = false
+    var inputBlocked = false {
+        didSet { if inputBlocked { pendingMove = nil } }
+    }
+
+    // MARK: 滑鼠移動合併（跨網路時避免延遲越積越高）
+
+    /// 待送的滑鼠移動：只保留「最新」狀態，絕對座標取最後一筆，相對位移累加。
+    /// 上一筆還沒交給網路層時，新的移動併入這裡，不會排成一長串舊座標慢慢補播。
+    private var pendingMove: ClientMessage?
+    /// 已有一筆移動交給網路層、尚未回報完成
+    private var moveInFlight = false
 
     func send(_ message: ClientMessage) {
         guard state == .connected else { return }
         if inputBlocked && message.isUserInput { return }
-        channel?.send(message)
+        switch message {
+        case .mouseMove, .mouseMoveRelative:
+            queueMove(message)
+        default:
+            // 保持順序：按鍵、點擊等訊息前先把待送的移動送出去
+            if let move = pendingMove {
+                pendingMove = nil
+                channel?.send(move)
+            }
+            channel?.send(message)
+        }
+    }
+
+    private func queueMove(_ message: ClientMessage) {
+        switch (pendingMove, message) {
+        case let (.mouseMoveRelative(a, b)?, .mouseMoveRelative(dx, dy)):
+            pendingMove = .mouseMoveRelative(dx: a + dx, dy: b + dy)
+        case (.some(.mouseMove), .mouseMove), (nil, _):
+            pendingMove = message
+        default:
+            // 絕對與相對移動不能合併：先送出舊的，保持先後順序
+            if let old = pendingMove { channel?.send(old) }
+            pendingMove = message
+        }
+        if !moveInFlight { flushMove() }
+    }
+
+    private func flushMove() {
+        guard let move = pendingMove, let channel else { return }
+        pendingMove = nil
+        moveInFlight = true
+        let gen = generation
+        channel.send(move) { [weak self] in
+            DispatchQueue.main.async {
+                guard let self, gen == self.generation else { return }
+                self.moveInFlight = false
+                if self.pendingMove != nil { self.flushMove() }
+            }
+        }
+    }
+
+    /// 斷線或換連線時清掉移動狀態，避免舊連線的完成回呼影響新連線
+    private func resetMoveState() {
+        pendingMove = nil
+        moveInFlight = false
     }
 
     func wakeMac() {
@@ -230,7 +318,9 @@ final class RemoteClient: ObservableObject {
         racing.forEach { $0.cancel() }
         connection = nil
         channel = nil
+        resetMoveState()
         racing = []
+        candidateRoutes = [:]
     }
 
     /// 同時向所有候選位址發起加密連線，最先完成的勝出，其餘取消
@@ -267,7 +357,7 @@ final class RemoteClient: ObservableObject {
         raceLastError = nil
         pendingTailnetDials = 0
         for endpoint in endpoints {
-            startCandidate(endpoint, psk: psk, paired: credential != nil, gen: gen)
+            startCandidate(endpoint, psk: psk, paired: credential != nil, gen: gen, route: .lan)
         }
         // 內嵌 Tailscale：先在 tailnet 上撥號，成功後才加入競賽
         if let node = tailnet?.node {
@@ -277,7 +367,8 @@ final class RemoteClient: ObservableObject {
                     guard let self, gen == self.generation else { return }
                     self.pendingTailnetDials -= 1
                     if let endpoint, self.connection == nil {
-                        self.startCandidate(endpoint, psk: psk, paired: credential != nil, gen: gen)
+                        self.startCandidate(endpoint, psk: psk, paired: credential != nil, gen: gen,
+                                            route: .tailnet(ip: host))
                     } else {
                         self.raceCandidateFinished(gen, paired: credential != nil)
                     }
@@ -292,9 +383,11 @@ final class RemoteClient: ObservableObject {
         }
     }
 
-    private func startCandidate(_ endpoint: NWEndpoint, psk: PSKCredential, paired: Bool, gen: Int) {
+    private func startCandidate(_ endpoint: NWEndpoint, psk: PSKCredential, paired: Bool, gen: Int,
+                                route: ConnectionRoute) {
         let candidate = NWConnection(to: endpoint, using: SecureTransport.parameters(credentials: [psk]))
         racing.append(candidate)
+        candidateRoutes[ObjectIdentifier(candidate)] = route
         candidate.stateUpdateHandler = { [weak self, weak candidate] newState in
           DispatchQueue.main.async {
             guard let self, let candidate, gen == self.generation else { return }
@@ -343,6 +436,7 @@ final class RemoteClient: ObservableObject {
     }
 
     private func adopt(_ connection: NWConnection, gen: Int) {
+        route = candidateRoutes.removeValue(forKey: ObjectIdentifier(connection)) ?? .lan
         racing.removeAll { $0 === connection }
         racing.forEach { $0.cancel() }
         racing = []
@@ -439,7 +533,10 @@ final class RemoteClient: ObservableObject {
             state = .connected
         case .pong(let id):
             if let sent = pingSentAt.removeValue(forKey: id) {
-                latencyMs = Int(Date().timeIntervalSince(sent) * 1000)
+                rttSamples.append(Int(Date().timeIntervalSince(sent) * 1000))
+                if rttSamples.count > Self.rttWindow { rttSamples.removeFirst(rttSamples.count - Self.rttWindow) }
+                let sorted = rttSamples.sorted()
+                latencyMs = sorted[sorted.count / 2]
             }
         case .inputSources(let list):
             inputSources = list
@@ -464,6 +561,8 @@ final class RemoteClient: ObservableObject {
 
     private func startHeartbeat() {
         heartbeat?.invalidate()
+        rttSamples.removeAll()
+        latencyMs = nil
         heartbeat = Timer.scheduledTimer(withTimeInterval: Self.heartbeatInterval, repeats: true) { [weak self] _ in
             self?.tick()
         }
@@ -521,7 +620,7 @@ extension ClientMessage {
     var isUserInput: Bool {
         switch self {
         case .mouseMove, .mouseMoveRelative, .mouseButton, .click, .scroll,
-             .key, .keyPress, .text, .selectInputSource, .nextInputSource:
+             .key, .keyPress, .text, .selectInputSource, .nextInputSource, .toggleChineseEnglish:
             return true
         default:
             return false

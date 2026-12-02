@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import GameController
 
 /// 文字輸入框，支援 iPad 上任何輸入法（注音、倉頡、拼音、日文…）
 ///
@@ -17,12 +18,20 @@ struct LiveTextField: UIViewRepresentable {
     var onKeyboardChanged: (String, String) -> Void = { _, _ in }
     var onInsert: (String) -> Void
     var onDelete: (Int) -> Void
-    var onReturn: (String) -> Void
+    /// 文字（整段模式）與按下 Return 時按住的修飾鍵（Shift + Return 換行用）
+    var onReturn: (String, Modifiers) -> Void
+    /// 直送模式（遠端畫面注音直打）：非文字按鍵（方向鍵、Esc、Tab、⌘ 組合）送到 Mac，中/英鍵切換 Mac 輸入法
+    var directMode: Bool = false
+    var onRawKey: (UInt16, Modifiers) -> Void = { _, _ in }
+    var onToggleInputSource: () -> Void = {}
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> BackspaceAwareTextField {
         let field = BackspaceAwareTextField()
+        field.directMode = directMode
+        field.onRawKey = onRawKey
+        field.onToggleInputSource = onToggleInputSource
         field.placeholder = placeholder
         field.accessibilityIdentifier = "remoteTextField"
         field.font = .preferredFont(forTextStyle: .body)
@@ -51,6 +60,9 @@ struct LiveTextField: UIViewRepresentable {
         context.coordinator.parent = self
         field.macInputSourceID = macInputSourceID
         field.onKeyboardChanged = onKeyboardChanged
+        field.directMode = directMode
+        field.onRawKey = onRawKey
+        field.onToggleInputSource = onToggleInputSource
         if wasLive != liveMode || oldToken != resetToken {
             context.coordinator.committed = ""
             field.text = ""
@@ -87,9 +99,25 @@ struct LiveTextField: UIViewRepresentable {
             syncCommittedText(field)
         }
 
+        /// 直送模式：目前顯示在 Mac 上的組字文字（注音）。組字改變時先刪掉舊的，再貼上新的，讓 Mac 上看得到注音
+        private var mirrored = ""
+
+        private func mirrorComposition(_ field: UITextField) {
+            guard parent.directMode else { return }
+            var marked = ""
+            if let range = field.markedTextRange, !range.isEmpty, let text = field.text(in: range) {
+                marked = text
+            }
+            guard marked != mirrored else { return }
+            if !mirrored.isEmpty { parent.onDelete(mirrored.count) }
+            if !marked.isEmpty { parent.onInsert(marked) }
+            mirrored = marked
+        }
+
         /// 把「已確定」的文字與上次送出的內容比對，只送出差異；重複呼叫不會重複送出
         private func syncCommittedText(_ field: UITextField) {
             guard parent.liveMode else { return }
+            mirrorComposition(field)
             // 輸入法仍在組字（有底線的候選文字）時不送出；空的標記範圍視為已確定
             if let marked = field.markedTextRange, !marked.isEmpty {
                 wasComposing = true
@@ -127,14 +155,24 @@ struct LiveTextField: UIViewRepresentable {
                 lastCompositionCommit = 0
                 return false
             }
+            // 注音等輸入法會吃掉帶 Shift 的 Return，所以直接向硬體鍵盤讀取 Shift 是否按住
+            let modifiers = Self.heldShiftModifiers()
             if parent.liveMode {
-                parent.onReturn("")
+                parent.onReturn("", modifiers)
             } else if let text = field.text, !text.isEmpty {
-                parent.onReturn(text)
+                parent.onReturn(text, modifiers)
             }
             committed = ""
             field.text = ""
             return false
+        }
+
+        /// 目前實體鍵盤的 Shift 是否按住（GameController 直接讀硬體狀態，不經過輸入法）
+        static func heldShiftModifiers() -> Modifiers {
+            guard let input = GCKeyboard.coalesced?.keyboardInput else { return [] }
+            let shift = input.button(forKeyCode: .leftShift)?.isPressed == true
+                || input.button(forKeyCode: .rightShift)?.isPressed == true
+            return shift ? [.shift] : []
         }
 
         func textFieldDidBeginEditing(_ textField: UITextField) {
@@ -175,6 +213,14 @@ final class BackspaceAwareTextField: UITextField {
         modeObserver = NotificationCenter.default.addObserver(
             forName: UITextInputMode.currentInputModeDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self, self.isFirstResponder, let mode = self.systemInputMode else { return }
+            // iOS 切成手寫（它記得的鍵盤）而我們有對應的偏好鍵盤：換回偏好，不當成使用者的選擇
+            if KeyboardMatching.isHandwriting(KeyboardMatching.describe(mode).identifier) {
+                self.reassertPreferredMode()
+                return
+            }
+            // 剛取得焦點時 iOS 會換成它記得的鍵盤，那不是使用者的選擇，不能記住
+            guard CACurrentMediaTime() - self.focusGainedAt > 1.0 else { return }
+            guard !KeyboardMatching.isHandwriting(KeyboardMatching.describe(mode).identifier) else { return }
             self.preferredMode = mode
             let info = KeyboardMatching.describe(mode)
             self.onKeyboardChanged(info.language, info.identifier)
@@ -190,10 +236,29 @@ final class BackspaceAwareTextField: UITextField {
         releaseAncestorPressHandling()
     }
 
+    /// 最近一次取得焦點的時間（用來忽略焦點切換造成的鍵盤變化）
+    private var focusGainedAt: CFTimeInterval = 0
+
     override func becomeFirstResponder() -> Bool {
         releaseAncestorPressHandling()
-        return super.becomeFirstResponder()
+        focusGainedAt = CACurrentMediaTime()
+        let became = super.becomeFirstResponder()
+        if became { DispatchQueue.main.async { [weak self] in self?.reassertPreferredMode() } }
+        return became
     }
+
+    /// 若 iOS 目前的鍵盤是手寫（重新取得焦點時它會套用記憶），而 Mac 對應的偏好鍵盤不是手寫，就重新載入鍵盤改回偏好
+    private func reassertPreferredMode() {
+        guard isFirstResponder, let preferredMode, let current = systemInputMode, current != preferredMode,
+              KeyboardMatching.isHandwriting(KeyboardMatching.describe(current).identifier),
+              !KeyboardMatching.isHandwriting(KeyboardMatching.describe(preferredMode).identifier),
+              CACurrentMediaTime() - lastReassertAt > 0.5 else { return }
+        // 間隔限制：避免 reloadInputViews 又觸發切換通知造成來回循環
+        lastReassertAt = CACurrentMediaTime()
+        reloadInputViews()
+    }
+
+    private var lastReassertAt: CFTimeInterval = 0
 
     /// 實體鍵盤的空白鍵 / Return 在 iPadOS 也會產生 `.select` 按壓事件。
     /// SwiftUI 掛在上層視圖的手勢辨識器若接受按壓，會在輸入法之前把空白鍵吃掉，
@@ -206,6 +271,88 @@ final class BackspaceAwareTextField: UITextField {
             }
             view = current.superview
         }
+    }
+
+    // MARK: 直送模式（遠端注音直打）
+
+    var directMode = false
+    var onRawKey: ((UInt16, Modifiers) -> Void)?
+    var onToggleInputSource: (() -> Void)?
+
+    /// 輸入法正在組字（有底線的注音）時，方向鍵、空白鍵等都交給輸入法
+    private var composing: Bool { !(markedTextRange?.isEmpty ?? true) }
+
+    /// `requiresControl`：只攔截含 ⌃ 的組合。空白鍵的純按或 ⇧Space 必須留給輸入法（注音組字）。
+    /// ⌃Space / ⌃⇧Space 是 iPadOS 的切換輸入法快捷鍵，不攔截就會跳出手寫鍵盤。
+    private static let rawKeys: [(input: String, code: UInt16, requiresControl: Bool)] = [
+        (UIKeyCommand.inputUpArrow, MacKey.up, false), (UIKeyCommand.inputDownArrow, MacKey.down, false),
+        (UIKeyCommand.inputLeftArrow, MacKey.left, false), (UIKeyCommand.inputRightArrow, MacKey.right, false),
+        (UIKeyCommand.inputEscape, MacKey.escape, false), ("\t", MacKey.tab, false),
+        (" ", MacKey.space, true),
+    ]
+
+    /// 直送模式下要攔截的（按鍵, 修飾鍵）組合；供測試與 `rawKeyCommands` 共用
+    static func rawKeyCommandSpecs() -> [(input: String, modifiers: UIKeyModifierFlags)] {
+        let modifiers: [UIKeyModifierFlags] = [.shift, .control, .alternate, .command]
+        let combos: [UIKeyModifierFlags] = (0..<(1 << modifiers.count)).map { mask in
+            modifiers.enumerated().reduce(into: UIKeyModifierFlags()) { result, item in
+                if mask & (1 << item.offset) != 0 { result.insert(item.element) }
+            }
+        }
+        return rawKeys.flatMap { key in
+            combos.compactMap { flags -> (input: String, modifiers: UIKeyModifierFlags)? in
+                if key.requiresControl && !flags.contains(.control) { return nil }
+                return (key.input, flags)
+            }
+        }
+    }
+
+    private static let rawKeyCommands: [UIKeyCommand] = rawKeyCommandSpecs().map { spec in
+        let command = UIKeyCommand(input: spec.input, modifierFlags: spec.modifiers,
+                                   action: #selector(handleRawKeyCommand(_:)))
+        command.wantsPriorityOverSystemBehavior = true
+        return command
+    }
+
+    override var keyCommands: [UIKeyCommand]? {
+        guard directMode, !composing else { return nil }
+        return Self.rawKeyCommands
+    }
+
+    @objc private func handleRawKeyCommand(_ command: UIKeyCommand) {
+        guard let input = command.input,
+              let code = Self.rawKeys.first(where: { $0.input == input })?.code else { return }
+        onRawKey?(code, KeyMap.modifiers(from: command.modifierFlags))
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        guard directMode, let key = presses.first?.key, !composing else {
+            super.pressesBegan(presses, with: event)
+            return
+        }
+        // 輸入框是空的時候，輸入法不會把 Return 交給 textFieldShouldReturn，這裡直接送到 Mac（有文字時走原本流程）
+        if (key.keyCode == .keyboardReturnOrEnter || key.keyCode == .keypadEnter), (text ?? "").isEmpty {
+            onRawKey?(MacKey.returnKey, KeyMap.modifiers(from: key.modifierFlags))
+            return
+        }
+        // 中/英鍵（Flip Folio 送出 Caps Lock）→ 切換 Mac 的注音 / 英文
+        if key.keyCode.rawValue == 57, key.modifierFlags.subtracting(.alphaShift).isEmpty {
+            onToggleInputSource?()
+            return
+        }
+        // Shift + Return（Shift + Enter）：文字欄的 Return 只會送出不帶修飾鍵的 Return，所以這裡直接送到 Mac
+        if key.keyCode == .keyboardReturnOrEnter || key.keyCode == .keypadEnter,
+           key.modifierFlags.contains(.shift) {
+            onRawKey?(MacKey.returnKey, KeyMap.modifiers(from: key.modifierFlags))
+            return
+        }
+        // ⌘ / ⌃ 組合鍵送到 Mac
+        if !key.modifierFlags.intersection([.command, .control]).isEmpty,
+           let code = KeyMap.macKeyCode(for: key.keyCode) {
+            onRawKey?(code, KeyMap.modifiers(from: key.modifierFlags))
+            return
+        }
+        super.pressesBegan(presses, with: event)
     }
 
     override func deleteBackward() {

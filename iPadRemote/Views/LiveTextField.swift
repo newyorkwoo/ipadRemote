@@ -193,7 +193,7 @@ final class BackspaceAwareTextField: UITextField {
         didSet {
             guard macInputSourceID != oldValue else { return }
             preferredMode = KeyboardMatching.inputMode(forMacSource: macInputSourceID)
-            if isFirstResponder, preferredMode != nil, preferredMode != systemInputMode { reloadInputViews() }
+            if isFirstResponder, preferredMode != nil, preferredMode != systemInputMode { reloadKeyboardForMacSource() }
         }
     }
     private var preferredMode: UITextInputMode?
@@ -218,6 +218,8 @@ final class BackspaceAwareTextField: UITextField {
                 self.reassertPreferredMode()
                 return
             }
+            // 剛才是我們因為 Mac 換了輸入法而重新載入鍵盤：這次切換不是使用者選的，不能回送給 Mac（否則會來回循環閃爍）
+            guard CACurrentMediaTime() - self.lastProgrammaticSwitchAt > 1.5 else { return }
             // 剛取得焦點時 iOS 會換成它記得的鍵盤，那不是使用者的選擇，不能記住
             guard CACurrentMediaTime() - self.focusGainedAt > 1.0 else { return }
             guard !KeyboardMatching.isHandwriting(KeyboardMatching.describe(mode).identifier) else { return }
@@ -255,10 +257,18 @@ final class BackspaceAwareTextField: UITextField {
               CACurrentMediaTime() - lastReassertAt > 0.5 else { return }
         // 間隔限制：避免 reloadInputViews 又觸發切換通知造成來回循環
         lastReassertAt = CACurrentMediaTime()
-        reloadInputViews()
+        reloadKeyboardForMacSource()
     }
 
     private var lastReassertAt: CFTimeInterval = 0
+
+    /// App 自己觸發的鍵盤重新載入都經過這裡，並記下時間，讓切換通知能分辨「使用者選的」與「我們換的」
+    private var lastProgrammaticSwitchAt: CFTimeInterval = 0
+
+    private func reloadKeyboardForMacSource() {
+        lastProgrammaticSwitchAt = CACurrentMediaTime()
+        reloadInputViews()
+    }
 
     /// 實體鍵盤的空白鍵 / Return 在 iPadOS 也會產生 `.select` 按壓事件。
     /// SwiftUI 掛在上層視圖的手勢辨識器若接受按壓，會在輸入法之前把空白鍵吃掉，

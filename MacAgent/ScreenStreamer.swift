@@ -186,8 +186,8 @@ final class ScreenStreamer: NSObject, SCStreamOutput, SCStreamDelegate {
             return (stream, configuration)
         }
         guard let update else { return }
-        let (stream, configuration) = update
-        Task { try? await stream.updateConfiguration(configuration) }
+        // 不解構成 stream / configuration：同名區域變數會遮蔽上面 closure 裡的屬性，新版 Swift 無法編譯
+        Task { try? await update.0.updateConfiguration(update.1) }
     }
 
     // MARK: SCStreamOutput

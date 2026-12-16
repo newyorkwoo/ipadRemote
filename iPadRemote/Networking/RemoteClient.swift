@@ -554,7 +554,9 @@ final class RemoteClient: ObservableObject {
                 rttSamples.append(Int(Date().timeIntervalSince(sent) * 1000))
                 if rttSamples.count > Self.rttWindow { rttSamples.removeFirst(rttSamples.count - Self.rttWindow) }
                 let sorted = rttSamples.sorted()
-                latencyMs = sorted[sorted.count / 2]
+                // 數值沒變就不發布：每次發布都會讓整個遠端畫面（含輸入框）重新計算
+                let median = sorted[sorted.count / 2]
+                if latencyMs != median { latencyMs = median }
             }
         case .inputSources(let list):
             inputSources = list

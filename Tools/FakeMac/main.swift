@@ -57,6 +57,8 @@ final class FakeMac {
     /// 與真正的 Mac agent 相同：配對成功後發給 iPad 專屬金鑰（這裡不更換配對碼，方便重複執行測試）
     var pairedKeys: [String: Data] = [:]
     var identified: ObjectIdentifier?
+    /// 已連入、尚未送 hello 的連線
+    var pending: [MessageChannel] = []
 
     func start() {
         startListener()
@@ -91,18 +93,24 @@ final class FakeMac {
     }
 
     func accept(_ connection: NWConnection) {
-        channel?.connection.cancel()
+        // iPad 會同時從多條路徑連進來並只選一條：先保留全部，收到 hello 的那條才取代舊連線（與真正的 RemoteServer 相同）
         let channel = MessageChannel(connection: connection)
-        self.channel = channel
+        pending.append(channel)
         channel.onControl = { [weak self, weak channel] data in
             guard let self, let channel, let m = try? JSONDecoder().decode(ClientMessage.self, from: data) else { return }
             self.handle(m, channel)
         }
-        channel.onReceiveError = { _ in log("🔌 連線中斷") }
-        connection.stateUpdateHandler = { state in
+        channel.onReceiveError = { [weak self, weak channel] _ in
+            log("🔌 連線中斷")
+            self?.pending.removeAll { $0 === channel }
+        }
+        connection.stateUpdateHandler = { [weak self, unowned connection] state in
+            guard let self else { return }
             switch state {
             case .ready: log("🔐 iPad 已完成加密交握"); channel.startReceiving()
-            case .failed(let e): log("⛔️ 連線失敗：\(e)")
+            case .failed(let e):
+                log("⛔️ 連線失敗：\(e)")
+                self.pending.removeAll { $0.connection === connection }
             default: break
             }
         }
@@ -126,6 +134,9 @@ final class FakeMac {
             }
         case let .hello(name, _, quality, _):
             log("👋 hello from \(name)，畫質 \(quality.title)")
+            pending.removeAll { $0 === ch }
+            if channel !== ch { channel?.connection.cancel() }
+            channel = ch
             if identified != ObjectIdentifier(ch) {
                 let id = UUID().uuidString
                 let key = PSKCredential.newDeviceKey()
@@ -226,6 +237,7 @@ final class FakeMac {
         sleeping = true
         frameTimer?.cancel(); frameTimer = nil
         channel?.connection.cancel(); channel = nil
+        pending.forEach { $0.connection.cancel() }; pending = []
         listener?.cancel(); listener = nil
     }
 

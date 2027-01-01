@@ -196,9 +196,11 @@ final class AgentController: ObservableObject {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
     }
 
+    /// 沙盒會擋下系統的輔助使用授權視窗（AXIsProcessTrustedWithOptions 的提示），按了不會有反應。
+    /// 所以直接打開設定頁，並在 Finder 顯示這個 App，讓使用者拖進清單
     func requestAccessibilityPermission() {
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        AXIsProcessTrustedWithOptions(options)
+        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
     }
 
     private var syncingLaunchAtLogin = false

@@ -218,8 +218,13 @@ final class ClientSession {
     private var scaledDisplay: CGDirectDisplayID?
     /// 測試時不要真的改螢幕解析度
     var displayScalingEnabled = true
+    /// iPad 是否能硬體解碼 HEVC（由 videoCapabilities 告知；舊版 iPad 不送，就用 H.264）
+    private var clientSupportsHEVC = false
     private var ended = false
-    private var streamGeneration = 0
+    /// 每次重新開始串流（或結束連線）就加一；較舊的啟動工作看到數字不符便放棄
+    private let streamGeneration = Locked(0)
+    /// 最近一次的串流啟動 / 停止工作。新的工作要等它結束才開始，同一時間只有一個在操作 streamer
+    private var streamTask: Task<Void, Never>?
     private var inputSourceObserver: NSObjectProtocol?
 
     /// 流量控制：已送出但 iPad 尚未確認收到的幀數。超過上限就略過新幀（保持畫面即時，而不是排隊變慢）
@@ -288,8 +293,13 @@ final class ClientSession {
             scaledDisplay = nil
             DisplayScaler.shared.release(display, owner: self)
         }
-        let streamer = self.streamer
-        Task { await streamer.stop() }
+        // 等進行中的啟動結束再停止，否則剛啟動好的擷取會在斷線後繼續跑
+        streamGeneration.withLock { $0 += 1 }
+        let previous = streamTask
+        streamTask = Task { [streamer] in
+            await previous?.value
+            await streamer.stop()
+        }
         if let observer = inputSourceObserver {
             DistributedNotificationCenter.default().removeObserver(observer)
         }
@@ -400,6 +410,10 @@ final class ClientSession {
             streamer.sendSkippedFrameIfNeeded()
         case let .setAudio(enabled):
             streamer.audioEnabled = enabled
+        case let .thermalHint(hot):
+            streamer.setPeerThermalHot(hot)
+        case let .videoCapabilities(hevc):
+            clientSupportsHEVC = hevc
         case .wakeDisplay:
             power.wakeDisplay()
         case .goodbye:
@@ -452,15 +466,24 @@ final class ClientSession {
 
     private func restartStream() {
         guard !ended, streamingEnabled else { return }
-        streamGeneration += 1
-        let generation = streamGeneration
+        let generation = streamGeneration.withLock { value -> Int in
+            value += 1
+            return value
+        }
+        let generations = streamGeneration
+        let previous = streamTask
         let quality = self.quality
         let displayID = self.displayID
-        Task { [weak self, streamer] in
+        let codec: VideoCodec = clientSupportsHEVC ? .hevc : .h264
+        // 重新連線時 hello 與 setInterfaceScale 會連續要求重啟：依序執行，並略過已被取代的要求，
+        // 否則兩個 start 並行，先完成的擷取會被覆蓋而沒有停止
+        streamTask = Task { [weak self, streamer] in
+            await previous?.value
+            guard generations.withLock({ $0 }) == generation else { return }
             do {
-                let result = try await streamer.start(displayID: displayID, quality: quality)
+                let result = try await streamer.start(displayID: displayID, quality: quality, preferredCodec: codec)
                 self?.queue.async {
-                    guard let self, generation == self.streamGeneration, !self.ended else { return }
+                    guard let self, generation == generations.withLock({ $0 }), !self.ended else { return }
                     self.displayID = result.displayID
                     self.injector.displayID = result.displayID
                     self.channel.send(ServerMessage.streamStarted(displayID: result.displayID,
@@ -468,6 +491,7 @@ final class ClientSession {
                                                                   pixelHeight: result.pixelHeight))
                 }
             } catch {
+                guard generations.withLock({ $0 }) == generation else { return }
                 self?.channel.send(ServerMessage.notice(
                     "無法擷取螢幕：\(error.localizedDescription)。請在 Mac「系統設定 › 隱私權與安全性 › 螢幕與系統錄音」允許 iPad Remote Agent。"))
             }

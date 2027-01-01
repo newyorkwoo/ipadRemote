@@ -131,7 +131,9 @@ final class InputInjector {
         // 硬體鍵盤事件會帶上字元（例如 s），注入事件若沒有，VS Code 等 App 會直接插入英文、不經過注音組字。
         // 依 ABC 鍵盤布局算出字元並寫入事件。
         let chars = Self.translatedChars(keyCode: keyCode, shift: modifiers.union(heldModifiers).contains(.shift))
-        if !chars.isEmpty {
+        // 但組字中的輸入法（注音等）要吃原始按鍵：事件若已帶了完整字元，輸入法會直接放行成英文、不組字。
+        // 所以輸入法為注音等組字型時不附字元，讓它照按鍵組字、選字
+        if !chars.isEmpty, !InputSourceManager.isComposingIME(InputSourceManager.currentSourceID()) {
             event.keyboardSetUnicodeString(stringLength: chars.utf16.count, unicodeString: Array(chars.utf16))
         }
         event.setIntegerValueField(.keyboardEventKeyboardType, value: 40)

@@ -14,10 +14,15 @@ struct RemoteSessionView: View {
     @State private var textFocused = false
     @State private var directFocused = false
     @State private var toolbarExpanded = true
+    /// 是否接著實體鍵盤。沒有實體鍵盤時，直打用的隱藏輸入框會把 iPad 螢幕鍵盤叫出來，所以不啟用
+
+    /// 注音直打（用 iPad 注音組字）已停用：它需要螢幕鍵盤才能選字與刪除，會讓鍵盤自己跑出來。
+    /// 停用後，實體鍵盤的按鍵直接送到 Mac，由 Mac 端的輸入法打字；螢幕鍵盤只在按鍵盤圖示時出現。
+    private static let directTypingEnabled = false
 
     /// Mac 目前選中的是注音（且使用者開啟直打）：遠端按鍵直接走 iPad 注音組字
     private var directActive: Bool {
-        liveTyping && client.state == .connected
+        Self.directTypingEnabled && liveTyping && client.state == .connected
             && (client.inputSources.first(where: \.isSelected)?.id.contains("Zhuyin") ?? false)
     }
 

@@ -465,8 +465,10 @@ struct RemoteScreen: UIViewRepresentable {
         view.videoSize = client.videoSize
         view.stickyModifiers = stickyModifiers
         view.consumeStickyModifiers = { stickyModifiers = [] }
+        // 只在「文字輸入剛結束」的那一刻把焦點拿回遠端畫面。每次重新渲染都搶焦點，會和輸入框互搶而不停閃爍
+        let wasTextInputActive = !view.keyboardFocusEnabled
         view.keyboardFocusEnabled = !textInputActive
-        if !textInputActive {
+        if wasTextInputActive && !textInputActive {
             DispatchQueue.main.async { view.reclaimKeyboardIfNeeded() }
         }
     }

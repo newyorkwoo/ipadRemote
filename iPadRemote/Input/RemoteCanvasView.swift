@@ -6,11 +6,21 @@ import SwiftUI
 /// 顯示遠端畫面並把觸控 / 觸控板 / 實體鍵盤轉成 Mac 的輸入事件
 ///
 /// 直接觸控模式：像在 iPad 上操作網頁；點一下 = 左鍵，兩指點 = 右鍵，長按後拖移 = 拖曳，單指或兩指滑動 = 捲動手指底下的內容（放手後帶慣性）
-/// 觸控板模式：手指相對移動游標（像 MacBook 觸控板）
+/// 觸控板模式：手指相對移動游標（像 MacBook 觸控板），兩指滑動 = 捲動
+/// 共通：兩指縮放 = 放大畫面（直接觸控時兩指滑動可移動放大後的畫面），三指上滑 = Mission Control，三指左右滑 = 切換桌面
 /// 實體滑鼠 / 巧控板：游標跟著 iPad 指標，左鍵 / 右鍵 / 中鍵按下與放開即時送出，可按住拖曳、雙擊、⌘ 點按
 final class RemoteCanvasView: UIView, UIGestureRecognizerDelegate, UIPointerInteractionDelegate {
     var send: (ClientMessage) -> Void = { _ in }
-    var trackpadMode = false
+    var trackpadMode = false {
+        didSet { if trackpadMode != oldValue { keepCursorVisible() } }
+    }
+    /// 本機縮放倍率改變（1 = 未放大）
+    var onZoomChanged: (CGFloat) -> Void = { _ in }
+    private(set) var zoom = ZoomState()
+    /// 已知的游標位置（0…1）。用相對位移移動後就不知道了，設為 nil
+    private var cursor: CGPoint?
+    private var lastPinch: (scale: CGFloat, center: CGPoint, touches: Int) = (1, .zero, 0)
+    private weak var twoFingerPan: UIPanGestureRecognizer?
     var videoSize: CGSize = .zero
     /// 工具列上暫時按住的修飾鍵（⌘⌥⌃⇧），點擊後自動放開
     var stickyModifiers: Modifiers = []
@@ -24,7 +34,8 @@ final class RemoteCanvasView: UIView, UIGestureRecognizerDelegate, UIPointerInte
     private var scrollRemainder: CGPoint = .zero
     private var inertiaLink: CADisplayLink?
     private var inertiaVelocity: CGPoint = .zero
-    private let scrollGain: CGFloat = 2
+    /// 放大後除以倍率，內容才會跟著手指的速度走
+    private var scrollGain: CGFloat { 2 / zoom.scale }
     private let trackpadSensitivity: CGFloat = 1.6
     private var lastTouchIsPointer = false
 
@@ -32,6 +43,7 @@ final class RemoteCanvasView: UIView, UIGestureRecognizerDelegate, UIPointerInte
         self.displayLayer = displayLayer
         super.init(frame: .zero)
         backgroundColor = .black
+        clipsToBounds = true   // 放大後的畫面不要超出範圍
         layer.addSublayer(displayLayer)
         isMultipleTouchEnabled = true
         isAccessibilityElement = true
@@ -47,10 +59,21 @@ final class RemoteCanvasView: UIView, UIGestureRecognizerDelegate, UIPointerInte
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        zoom.clamp(in: bounds)
+        applyZoom()
+    }
+
+    private func applyZoom() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        displayLayer.frame = bounds
+        displayLayer.frame = zoom.frame(in: bounds)
         CATransaction.commit()
+    }
+
+    /// 由外部（工具列按鈕）還原縮放
+    func resetZoom() {
+        zoom.reset()
+        applyZoom()
     }
 
     override func didMoveToWindow() {
@@ -62,8 +85,9 @@ final class RemoteCanvasView: UIView, UIGestureRecognizerDelegate, UIPointerInte
     // MARK: 座標換算
 
     private var videoRect: CGRect {
-        guard videoSize.width > 0, videoSize.height > 0 else { return bounds }
-        return AVMakeRect(aspectRatio: videoSize, insideRect: bounds)
+        let frame = zoom.frame(in: bounds)
+        guard videoSize.width > 0, videoSize.height > 0 else { return frame }
+        return AVMakeRect(aspectRatio: videoSize, insideRect: frame)
     }
 
     private func normalized(_ point: CGPoint) -> CGPoint {
@@ -74,13 +98,38 @@ final class RemoteCanvasView: UIView, UIGestureRecognizerDelegate, UIPointerInte
 
     private func moveAbsolute(to point: CGPoint) {
         let n = normalized(point)
+        cursor = n
         send(.mouseMove(x: n.x, y: n.y))
     }
 
     private func moveRelative(by delta: CGPoint) {
         let rect = videoRect
-        send(.mouseMoveRelative(dx: delta.x / rect.width * trackpadSensitivity,
-                                dy: delta.y / rect.height * trackpadSensitivity))
+        let dx = delta.x / rect.width * trackpadSensitivity
+        let dy = delta.y / rect.height * trackpadSensitivity
+        guard zoom.isZoomed else {
+            cursor = nil
+            send(.mouseMoveRelative(dx: dx, dy: dy))
+            return
+        }
+        // 放大時改用絕對座標，才知道游標在哪裡，讓畫面跟著游標走
+        let from = cursor ?? normalized(CGPoint(x: bounds.midX, y: bounds.midY))
+        let to = CGPoint(x: min(max(from.x + dx, 0), 1), y: min(max(from.y + dy, 0), 1))
+        cursor = to
+        send(.mouseMove(x: to.x, y: to.y))
+        zoom.reveal(screenPoint(to), margin: 80, in: bounds)
+        applyZoom()
+    }
+
+    private func screenPoint(_ n: CGPoint) -> CGPoint {
+        let rect = videoRect
+        return CGPoint(x: rect.minX + n.x * rect.width, y: rect.minY + n.y * rect.height)
+    }
+
+    /// 觸控板模式放大後，游標若在看不到的地方就移到畫面中央，避免點到看不見的東西
+    private func keepCursorVisible() {
+        guard trackpadMode, zoom.isZoomed else { return }
+        if let cursor, bounds.contains(screenPoint(cursor)) { return }
+        moveAbsolute(to: CGPoint(x: bounds.midX, y: bounds.midY))
     }
 
     private func takeModifiers() -> Modifiers {
@@ -121,6 +170,17 @@ final class RemoteCanvasView: UIView, UIGestureRecognizerDelegate, UIPointerInte
         scroll.maximumNumberOfTouches = 2
         scroll.allowedTouchTypes = direct
         addGestureRecognizer(scroll)
+        twoFingerPan = scroll
+
+        addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(handlePinch)))
+
+        for direction in [UISwipeGestureRecognizer.Direction.up, .left, .right] {
+            let swipe = UISwipeGestureRecognizer(target: self, action: #selector(handleThreeFingerSwipe))
+            swipe.direction = direction
+            swipe.numberOfTouchesRequired = 3
+            swipe.allowedTouchTypes = direct
+            addGestureRecognizer(swipe)
+        }
 
         // 巧控鍵盤 / 滑鼠的兩指捲動
         let pointerScroll = UIPanGestureRecognizer(target: self, action: #selector(handleScroll))
@@ -141,6 +201,41 @@ final class RemoteCanvasView: UIView, UIGestureRecognizerDelegate, UIPointerInte
             // 手勢只處理觸控；實體鍵盤的空白鍵 / Return（.select 按壓）留給鍵盤處理
             $0.allowedPressTypes = []
         }
+    }
+
+    @objc private func handlePinch(_ gesture: UIPinchGestureRecognizer) {
+        let center = gesture.location(in: self)
+        switch gesture.state {
+        case .began:
+            stopInertia()
+            lastPinch = (gesture.scale, center, gesture.numberOfTouches)
+        case .changed:
+            // 少一根手指時中心點會跳動，那一次不平移
+            if gesture.numberOfTouches == lastPinch.touches {
+                zoom.pan(by: CGPoint(x: center.x - lastPinch.center.x, y: center.y - lastPinch.center.y), in: bounds)
+            }
+            zoom.zoom(by: gesture.scale / lastPinch.scale, at: center, in: bounds)
+            lastPinch = (gesture.scale, center, gesture.numberOfTouches)
+            applyZoom()
+            onZoomChanged(zoom.scale)
+        case .ended, .cancelled:
+            // 幾乎沒放大時直接還原，不要停在 1.03 倍這種狀態
+            if zoom.scale < 1.08 { resetZoom() }
+            onZoomChanged(zoom.scale)
+            keepCursorVisible()
+        default:
+            break
+        }
+    }
+
+    @objc private func handleThreeFingerSwipe(_ gesture: UISwipeGestureRecognizer) {
+        let key: UInt16
+        switch gesture.direction {
+        case .up: key = MacKey.up
+        case .left: key = MacKey.right     // 內容往左推 = 到右邊的桌面
+        default: key = MacKey.left
+        }
+        send(.keyPress(keyCode: key, modifiers: .control))
     }
 
     @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
@@ -208,6 +303,14 @@ final class RemoteCanvasView: UIView, UIGestureRecognizerDelegate, UIPointerInte
 
     @objc private func handleScroll(_ gesture: UIPanGestureRecognizer) {
         let translation = gesture.translation(in: self)
+        // 直接觸控且已放大：兩指滑動移動畫面（單指仍是捲動 Mac 的內容）
+        if gesture === twoFingerPan, !trackpadMode, zoom.isZoomed {
+            if gesture.state == .began { stopInertia(); lastScroll = translation }
+            zoom.pan(by: CGPoint(x: translation.x - lastScroll.x, y: translation.y - lastScroll.y), in: bounds)
+            lastScroll = translation
+            applyZoom()
+            return
+        }
         switch gesture.state {
         case .began:
             stopInertia()
@@ -453,6 +556,8 @@ struct RemoteScreen: UIViewRepresentable {
     @Binding var stickyModifiers: Modifiers
     /// 輸入框是否正在使用；沒有時實體鍵盤要回到遠端畫面，才能直接打字到 Mac
     var textInputActive = false
+    /// 本機縮放倍率；外部設回 1 就會還原
+    @Binding var zoomScale: CGFloat
 
     func makeUIView(context: Context) -> RemoteCanvasView {
         let view = RemoteCanvasView(displayLayer: client.renderer.displayLayer)
@@ -461,6 +566,12 @@ struct RemoteScreen: UIViewRepresentable {
     }
 
     func updateUIView(_ view: RemoteCanvasView, context: Context) {
+        view.onZoomChanged = { scale in
+            // 以 5% 為單位更新，避免縮放時每一幀都重算工具列；只要有放大就不會回報 1
+            let shown = scale > 1 ? max((scale * 20).rounded() / 20, 1.05) : 1
+            if zoomScale != shown { zoomScale = shown }
+        }
+        if zoomScale == 1, view.zoom.isZoomed { view.resetZoom() }
         view.trackpadMode = trackpadMode
         view.videoSize = client.videoSize
         view.stickyModifiers = stickyModifiers

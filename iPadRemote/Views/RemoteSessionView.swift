@@ -14,6 +14,9 @@ struct RemoteSessionView: View {
     @State private var textFocused = false
     @State private var directFocused = false
     @State private var toolbarExpanded = true
+    @State private var zoomScale: CGFloat = 1
+    @State private var showGuide = false
+    @AppStorage("gestureGuideShown") private var gestureGuideShown = false
     /// 是否接著實體鍵盤。沒有實體鍵盤時，直打用的隱藏輸入框會把 iPad 螢幕鍵盤叫出來，所以不啟用
 
     /// 注音直打（用 iPad 注音組字）已停用：它需要螢幕鍵盤才能選字與刪除，會讓鍵盤自己跑出來。
@@ -31,7 +34,8 @@ struct RemoteSessionView: View {
             Color.black.ignoresSafeArea()
 
             RemoteScreen(client: client, trackpadMode: trackpadMode, stickyModifiers: $stickyModifiers,
-                         textInputActive: (showKeyboard && textFocused) || directActive)
+                         textInputActive: (showKeyboard && textFocused) || directActive || showGuide,
+                         zoomScale: $zoomScale)
                 .focusEffectDisabled()   // 遠端畫面拿到鍵盤焦點時不顯示藍框
                 .ignoresSafeArea()
                 .opacity(client.state == .connected ? 1 : 0.35)
@@ -67,6 +71,7 @@ struct RemoteSessionView: View {
                 if let notice = client.notice {
                     noticeBanner(notice)
                 }
+                if zoomScale > 1 { zoomResetButton }
                 Spacer()
                 if showKeyboard && client.state == .connected {
                     KeyboardPanel(client: client,
@@ -94,6 +99,14 @@ struct RemoteSessionView: View {
         // App 上鎖時不送出任何滑鼠、鍵盤、文字（硬體鍵盤的按鍵仍會送到遠端畫面元件，這裡一律擋下）
         .onChange(of: lock.isLocked) { _, locked in client.inputBlocked = locked }
         .onDisappear { client.disconnect() }
+        // 第一次連上時教一次手勢
+        .onChange(of: client.state) { _, state in
+            if state == .connected && !gestureGuideShown {
+                gestureGuideShown = true
+                showGuide = true
+            }
+        }
+        .sheet(isPresented: $showGuide) { GestureGuideView(trackpadMode: $trackpadMode) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { client.appDidBecomeActive() }
         }
@@ -115,44 +128,11 @@ struct RemoteSessionView: View {
     @ViewBuilder
     private var toolbar: some View {
         if toolbarExpanded {
-            HStack(spacing: 2) {
-                GlassIconButton(systemImage: "xmark", action: close)
-                    .accessibilityIdentifier("closeButton")
-                statusPill
-                Divider().frame(height: 22).padding(.horizontal, 4)
-
-                GlassIconButton(systemImage: trackpadMode ? "rectangle.and.hand.point.up.left" : "hand.point.up.left",
-                                isActive: trackpadMode) {
-                    trackpadMode.toggle()
-                    client.notice = trackpadMode ? "觸控板模式：手指相對移動游標" : "直接觸控：游標跟著手指"
-                }
-                GlassIconButton(systemImage: "keyboard", isActive: showKeyboard) {
-                    withAnimation(.spring) {
-                        showKeyboard.toggle()
-                        textFocused = showKeyboard
-                    }
-                }
-                .accessibilityIdentifier("keyboardButton")
-                inputSourceMenu
-                shortcutsMenu
-                displayMenu
-                GlassIconButton(systemImage: "sun.max") { client.send(.wakeDisplay) }
-                GlassIconButton(systemImage: client.audioEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill",
-                                isActive: client.audioEnabled) {
-                    client.audioEnabled.toggle()
-                    client.notice = client.audioEnabled ? "已開啟 Mac 聲音" : "已關閉 Mac 聲音"
-                }
-                .accessibilityIdentifier("audioButton")
-                .accessibilityValue(client.audioEnabled ? "on" : "off")
-
-                Divider().frame(height: 22).padding(.horizontal, 4)
-                GlassIconButton(systemImage: "chevron.up") {
-                    withAnimation(.spring) { toolbarExpanded = false }
-                }
+            // 空間不夠（直向、分割畫面）時只顯示圖示
+            ViewThatFits(in: .horizontal) {
+                expandedToolbar(titles: true)
+                expandedToolbar(titles: false)
             }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 4)
-            .glass(in: Capsule())
             .transition(.move(edge: .top).combined(with: .opacity))
         } else {
             Button {
@@ -167,8 +147,51 @@ struct RemoteSessionView: View {
                 .glass(in: Capsule(), interactive: true)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("展開工具列")
             .transition(.move(edge: .top).combined(with: .opacity))
         }
+    }
+
+    private func expandedToolbar(titles: Bool) -> some View {
+        HStack(spacing: 2) {
+            GlassIconButton(title: "結束", systemImage: "xmark", showsTitle: titles, action: close)
+                .accessibilityIdentifier("closeButton")
+            statusPill
+            Divider().frame(height: 22).padding(.horizontal, 4)
+
+            GlassIconButton(title: trackpadMode ? "觸控板" : "觸控",
+                            systemImage: trackpadMode ? "rectangle.and.hand.point.up.left" : "hand.point.up.left",
+                            showsTitle: titles, isActive: trackpadMode) {
+                trackpadMode.toggle()
+                client.notice = trackpadMode ? "觸控板模式：手指相對移動游標" : "直接觸控：游標跟著手指"
+            }
+            GlassIconButton(title: "鍵盤", systemImage: "keyboard", showsTitle: titles, isActive: showKeyboard) {
+                withAnimation(.spring) {
+                    showKeyboard.toggle()
+                    textFocused = showKeyboard
+                }
+            }
+            .accessibilityIdentifier("keyboardButton")
+            inputSourceMenu(titles: titles)
+            shortcutsMenu(titles: titles)
+            displayMenu(titles: titles)
+            GlassIconButton(title: "聲音", systemImage: client.audioEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill",
+                            showsTitle: titles, isActive: client.audioEnabled) {
+                client.audioEnabled.toggle()
+                client.notice = client.audioEnabled ? "已開啟 Mac 聲音" : "已關閉 Mac 聲音"
+            }
+            .accessibilityIdentifier("audioButton")
+            .accessibilityValue(client.audioEnabled ? "on" : "off")
+            moreMenu(titles: titles)
+
+            Divider().frame(height: 22).padding(.horizontal, 4)
+            GlassIconButton(title: "收合", systemImage: "chevron.up", showsTitle: titles) {
+                withAnimation(.spring) { toolbarExpanded = false }
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .glass(in: Capsule())
     }
 
     private var statusColor: Color {
@@ -212,7 +235,40 @@ struct RemoteSessionView: View {
         .accessibilityValue(client.state == .connected ? "connected" : "notConnected")
     }
 
-    private var inputSourceMenu: some View {
+    private var zoomResetButton: some View {
+        Button {
+            zoomScale = 1
+        } label: {
+            Label("\(Int((zoomScale * 100).rounded()))%・還原", systemImage: "arrow.down.right.and.arrow.up.left")
+                .font(.callout.weight(.medium))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .glass(in: Capsule(), interactive: true)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("zoomResetButton")
+    }
+
+    private func moreMenu(titles: Bool) -> some View {
+        Menu {
+            Button("貼上 iPad 的文字", systemImage: "doc.on.clipboard") {
+                if let text = UIPasteboard.general.string, !text.isEmpty {
+                    client.send(.text(text, usePaste: true))
+                } else {
+                    client.notice = "iPad 剪貼簿裡沒有文字"
+                }
+            }
+            Button("點亮 Mac 螢幕", systemImage: "sun.max") { client.send(.wakeDisplay) }
+            Button("操作手勢", systemImage: "questionmark.circle") { showGuide = true }
+        } label: {
+            ToolbarItemLabel(title: "更多", systemImage: "ellipsis.circle", showsTitle: titles)
+        }
+        .menuOrder(.fixed)
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("moreMenu")
+    }
+
+    private func inputSourceMenu(titles: Bool) -> some View {
         Menu {
             Section("Mac 輸入法") {
                 ForEach(client.inputSources) { source in
@@ -231,26 +287,17 @@ struct RemoteSessionView: View {
                 client.send(.nextInputSource)
             }
         } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "globe")
-                if let current = client.inputSources.first(where: \.isSelected) {
-                    Text(current.displayName)
-                        .font(.caption.weight(.semibold))
-                        .lineLimit(1)
-                        .frame(maxWidth: 80)
-                }
-            }
-            .font(.system(size: 16, weight: .semibold))
-            .frame(minWidth: 40, minHeight: 40)
-            .padding(.horizontal, 4)
-            .contentShape(Rectangle())
+            // 直接顯示目前的輸入法名稱，不用打開選單就知道
+            ToolbarItemLabel(title: client.inputSources.first(where: \.isSelected)?.displayName ?? "輸入法",
+                             systemImage: "globe", showsTitle: true)
+                .frame(maxWidth: 80)
         }
         .menuOrder(.fixed)
         .buttonStyle(.plain)
         .accessibilityIdentifier("inputSourceMenu")
     }
 
-    private var shortcutsMenu: some View {
+    private func shortcutsMenu(titles: Bool) -> some View {
         Menu {
             Section("系統") {
                 shortcut("Spotlight", "magnifyingglass", MacKey.space, .command)
@@ -276,10 +323,7 @@ struct RemoteSessionView: View {
                 }
             }
         } label: {
-            Image(systemName: "command")
-                .font(.system(size: 16, weight: .semibold))
-                .frame(width: 40, height: 40)
-                .contentShape(Rectangle())
+            ToolbarItemLabel(title: "快捷鍵", systemImage: "command", showsTitle: titles)
         }
         .buttonStyle(.plain)
     }
@@ -290,7 +334,7 @@ struct RemoteSessionView: View {
         }
     }
 
-    private var displayMenu: some View {
+    private func displayMenu(titles: Bool) -> some View {
         Menu {
             if let displays = client.hostInfo?.displays, displays.count > 1 {
                 Section("螢幕") {
@@ -325,10 +369,7 @@ struct RemoteSessionView: View {
                 Button("喚醒 Mac（Wake‑on‑LAN）", systemImage: "power") { client.wakeMac() }
             }
         } label: {
-            Image(systemName: "display")
-                .font(.system(size: 16, weight: .semibold))
-                .frame(width: 40, height: 40)
-                .contentShape(Rectangle())
+            ToolbarItemLabel(title: "螢幕", systemImage: "display", showsTitle: titles)
         }
         .buttonStyle(.plain)
     }

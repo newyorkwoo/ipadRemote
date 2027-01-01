@@ -17,11 +17,17 @@ final class RemoteCanvasView: UIView, UIGestureRecognizerDelegate, UIPointerInte
     /// 本機縮放倍率改變（1 = 未放大）
     var onZoomChanged: (CGFloat) -> Void = { _ in }
     private(set) var zoom = ZoomState()
-    /// 已知的游標位置（0…1）。用相對位移移動後就不知道了，設為 nil
+    /// 已知的游標位置（0…1）；剛連線、還沒移動過時不知道，為 nil
     private var cursor: CGPoint?
     private var lastPinch: (scale: CGFloat, center: CGPoint, touches: Int) = (1, .zero, 0)
     private weak var twoFingerPan: UIPanGestureRecognizer?
-    var videoSize: CGSize = .zero
+    var videoSize: CGSize = .zero {
+        didSet { if videoSize != oldValue { setNeedsLayout() } }
+    }
+    /// 鍵盤面板上緣（視窗座標）；nil = 沒有打開
+    var keyboardTop: CGFloat? {
+        didSet { if keyboardTop != oldValue { updateKeyboardInset(animated: true) } }
+    }
     /// 工具列上暫時按住的修飾鍵（⌘⌥⌃⇧），點擊後自動放開
     var stickyModifiers: Modifiers = []
     var consumeStickyModifiers: () -> Void = {}
@@ -59,13 +65,43 @@ final class RemoteCanvasView: UIView, UIGestureRecognizerDelegate, UIPointerInte
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        zoom.contentBottom = videoSize.width > 0 && videoSize.height > 0
+            ? AVMakeRect(aspectRatio: videoSize, insideRect: bounds).maxY - bounds.minY : nil
         zoom.clamp(in: bounds)
         applyZoom()
+        updateKeyboardInset(animated: false)
     }
 
-    private func applyZoom() {
+    /// 鍵盤打開 / 關閉 / 改變高度：把游標所在處（通常就是剛點的輸入位置）移到鍵盤上方，關閉時移回來
+    private func updateKeyboardInset(animated: Bool) {
+        var inset: CGFloat = 0
+        if let keyboardTop, window != nil {
+            inset = min(max(bounds.maxY - convert(CGPoint(x: 0, y: keyboardTop), from: nil).y + 8, 0), bounds.height)
+        }
+        guard inset != zoom.bottomInset else { return }
+        zoom.bottomInset = inset
+        zoom.clamp(in: bounds)
+        revealCursorAboveKeyboard()
+        applyZoom(animated: animated)
+    }
+
+    private func revealCursorAboveKeyboard() {
+        guard zoom.bottomInset > 0 else { return }
+        if let cursor {
+            zoom.reveal(screenPoint(cursor), margin: 80, in: bounds)
+        } else {
+            zoom.revealBottom(in: bounds)
+        }
+    }
+
+    private func applyZoom(animated: Bool = false) {
         CATransaction.begin()
-        CATransaction.setDisableActions(true)
+        if animated {
+            CATransaction.setAnimationDuration(0.3)
+            CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeInEaseOut))
+        } else {
+            CATransaction.setDisableActions(true)
+        }
         displayLayer.frame = zoom.frame(in: bounds)
         CATransaction.commit()
     }
@@ -73,6 +109,8 @@ final class RemoteCanvasView: UIView, UIGestureRecognizerDelegate, UIPointerInte
     /// 由外部（工具列按鈕）還原縮放
     func resetZoom() {
         zoom.reset()
+        zoom.clamp(in: bounds)
+        revealCursorAboveKeyboard()
         applyZoom()
     }
 
@@ -106,13 +144,14 @@ final class RemoteCanvasView: UIView, UIGestureRecognizerDelegate, UIPointerInte
         let rect = videoRect
         let dx = delta.x / rect.width * trackpadSensitivity
         let dy = delta.y / rect.height * trackpadSensitivity
-        guard zoom.isZoomed else {
-            cursor = nil
+        guard zoom.canPan else {
+            // Mac 也是這樣累加並限制在螢幕內，所以兩邊的游標位置一致
+            cursor = cursor.map { CGPoint(x: min(max($0.x + dx, 0), 1), y: min(max($0.y + dy, 0), 1)) }
             send(.mouseMoveRelative(dx: dx, dy: dy))
             return
         }
-        // 放大時改用絕對座標，才知道游標在哪裡，讓畫面跟著游標走
-        let from = cursor ?? normalized(CGPoint(x: bounds.midX, y: bounds.midY))
+        // 放大或鍵盤打開時改用絕對座標，才知道游標在哪裡，讓畫面跟著游標走
+        let from = cursor ?? normalized(visibleCenter)
         let to = CGPoint(x: min(max(from.x + dx, 0), 1), y: min(max(from.y + dy, 0), 1))
         cursor = to
         send(.mouseMove(x: to.x, y: to.y))
@@ -128,8 +167,13 @@ final class RemoteCanvasView: UIView, UIGestureRecognizerDelegate, UIPointerInte
     /// 觸控板模式放大後，游標若在看不到的地方就移到畫面中央，避免點到看不見的東西
     private func keepCursorVisible() {
         guard trackpadMode, zoom.isZoomed else { return }
-        if let cursor, bounds.contains(screenPoint(cursor)) { return }
-        moveAbsolute(to: CGPoint(x: bounds.midX, y: bounds.midY))
+        if let cursor, zoom.visibleArea(in: bounds).contains(screenPoint(cursor)) { return }
+        moveAbsolute(to: visibleCenter)
+    }
+
+    private var visibleCenter: CGPoint {
+        let area = zoom.visibleArea(in: bounds)
+        return CGPoint(x: area.midX, y: area.midY)
     }
 
     private func takeModifiers() -> Modifiers {
@@ -303,8 +347,8 @@ final class RemoteCanvasView: UIView, UIGestureRecognizerDelegate, UIPointerInte
 
     @objc private func handleScroll(_ gesture: UIPanGestureRecognizer) {
         let translation = gesture.translation(in: self)
-        // 直接觸控且已放大：兩指滑動移動畫面（單指仍是捲動 Mac 的內容）
-        if gesture === twoFingerPan, !trackpadMode, zoom.isZoomed {
+        // 直接觸控且已放大（或鍵盤打開）：兩指滑動移動畫面（單指仍是捲動 Mac 的內容）
+        if gesture === twoFingerPan, !trackpadMode, zoom.canPan {
             if gesture.state == .began { stopInertia(); lastScroll = translation }
             zoom.pan(by: CGPoint(x: translation.x - lastScroll.x, y: translation.y - lastScroll.y), in: bounds)
             lastScroll = translation
@@ -558,6 +602,8 @@ struct RemoteScreen: UIViewRepresentable {
     var textInputActive = false
     /// 本機縮放倍率；外部設回 1 就會還原
     @Binding var zoomScale: CGFloat
+    /// 鍵盤面板上緣（視窗座標）；nil = 沒有打開
+    var keyboardTop: CGFloat?
 
     func makeUIView(context: Context) -> RemoteCanvasView {
         let view = RemoteCanvasView(displayLayer: client.renderer.displayLayer)
@@ -574,6 +620,7 @@ struct RemoteScreen: UIViewRepresentable {
         if zoomScale == 1, view.zoom.isZoomed { view.resetZoom() }
         view.trackpadMode = trackpadMode
         view.videoSize = client.videoSize
+        view.keyboardTop = keyboardTop
         view.stickyModifiers = stickyModifiers
         view.consumeStickyModifiers = { stickyModifiers = [] }
         // 只在「文字輸入剛結束」的那一刻把焦點拿回遠端畫面。每次重新渲染都搶焦點，會和輸入框互搶而不停閃爍

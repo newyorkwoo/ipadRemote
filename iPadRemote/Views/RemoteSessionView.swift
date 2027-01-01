@@ -15,6 +15,7 @@ struct RemoteSessionView: View {
     @State private var directFocused = false
     @State private var toolbarExpanded = true
     @State private var zoomScale: CGFloat = 1
+    @State private var keyboardTop: CGFloat?
     @State private var showGuide = false
     @AppStorage("gestureGuideShown") private var gestureGuideShown = false
     /// 是否接著實體鍵盤。沒有實體鍵盤時，直打用的隱藏輸入框會把 iPad 螢幕鍵盤叫出來，所以不啟用
@@ -35,7 +36,8 @@ struct RemoteSessionView: View {
 
             RemoteScreen(client: client, trackpadMode: trackpadMode, stickyModifiers: $stickyModifiers,
                          textInputActive: (showKeyboard && textFocused) || directActive || showGuide,
-                         zoomScale: $zoomScale)
+                         zoomScale: $zoomScale,
+                         keyboardTop: showKeyboard && client.state == .connected ? keyboardTop : nil)
                 .focusEffectDisabled()   // 遠端畫面拿到鍵盤焦點時不顯示藍框
                 .ignoresSafeArea()
                 .opacity(client.state == .connected ? 1 : 0.35)
@@ -82,6 +84,7 @@ struct RemoteSessionView: View {
                                   textFocused: Binding(get: { textFocused && !directActive },
                                                        set: { textFocused = $0 }),
                                   onHide: { withAnimation(.spring) { showKeyboard = false; textFocused = false } })
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { keyboardTop = $0 }
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }

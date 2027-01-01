@@ -19,7 +19,7 @@ struct GestureGuideView: View {
                Item(icon: "arrow.up.and.down", gesture: "兩指滑動", result: "捲動")]
             : [Item(icon: "hand.tap", gesture: "點一下", result: "在手指位置按左鍵"),
                Item(icon: "arrow.up.and.down", gesture: "單指滑動", result: "捲動"),
-               Item(icon: "arrow.up.and.down.and.arrow.left.and.right", gesture: "放大後兩指滑動", result: "移動畫面")]
+               Item(icon: "arrow.up.and.down.and.arrow.left.and.right", gesture: "放大或打字時兩指滑動", result: "移動畫面")]
         return basics + [
             Item(icon: "contextualmenu.and.cursorarrow", gesture: "兩指點一下", result: "按右鍵"),
             Item(icon: "hand.point.up.left.and.text", gesture: "長按後拖移", result: "拖曳、選取文字"),

@@ -38,4 +38,38 @@ final class ZoomTests: XCTestCase {
         XCTAssertEqual(zoom.offset.x, -280, accuracy: 0.0001)   // 1200 → 920
         XCTAssertEqual(zoom.offset.y, 0, accuracy: 0.0001)
     }
+
+    func testKeyboardLiftsOnlyAsMuchAsNeeded() {
+        var zoom = ZoomState()
+        zoom.bottomInset = 300   // 可見範圍 0…500
+        zoom.reveal(CGPoint(x: 500, y: 200), margin: 80, in: bounds)
+        XCTAssertEqual(zoom.offset, .zero, "游標沒被擋住就不移動")
+        zoom.reveal(CGPoint(x: 500, y: 600), margin: 80, in: bounds)
+        XCTAssertEqual(zoom.offset.y, -180, accuracy: 0.0001)   // 600 → 420
+        zoom.bottomInset = 0
+        zoom.clamp(in: bounds)
+        XCTAssertEqual(zoom.frame(in: bounds), bounds, "收起鍵盤後回到原位")
+    }
+
+    func testKeyboardLiftStopsAtBottomOfMacScreen() {
+        var zoom = ZoomState()
+        zoom.contentBottom = 700   // 下方有 100 點黑邊
+        zoom.bottomInset = 300
+        zoom.revealBottom(in: bounds)
+        XCTAssertEqual(zoom.offset.y, -200, accuracy: 0.0001)
+        zoom.bottomInset = 50      // 鍵盤只蓋到黑邊，不用移動
+        zoom.revealBottom(in: bounds)
+        XCTAssertEqual(zoom.offset.y, 0, accuracy: 0.0001)
+    }
+
+    func testZoomedWithKeyboardCanReachBottomAndResetKeepsInset() {
+        var zoom = ZoomState()
+        zoom.bottomInset = 300
+        zoom.zoom(by: 2, at: .zero, in: bounds)
+        zoom.revealBottom(in: bounds)
+        XCTAssertEqual(zoom.frame(in: bounds).maxY, 500, accuracy: 0.0001)
+        zoom.reset()
+        XCTAssertFalse(zoom.isZoomed)
+        XCTAssertEqual(zoom.bottomInset, 300)
+    }
 }

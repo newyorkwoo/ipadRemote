@@ -209,6 +209,8 @@ final class ClientSession {
     let injector = InputInjector()
     private let streamer = ScreenStreamer()
     private let decoder = JSONDecoder()
+    /// 剪貼簿同步；只在主執行緒存取
+    private var clipboard: ClipboardMonitor?
 
     var streamingEnabled = true
     private var quality: StreamQuality = .balanced
@@ -287,6 +289,7 @@ final class ClientSession {
     private func end() {
         guard !ended else { return }
         ended = true
+        setClipboardSync(false)
         injector.releaseAll()
         power.preventIdleSleep(false)
         if let display = scaledDisplay {
@@ -414,10 +417,42 @@ final class ClientSession {
             streamer.setPeerThermalHot(hot)
         case let .videoCapabilities(hevc):
             clientSupportsHEVC = hevc
+        case let .setClipboardSync(enabled):
+            guard !ended else { return }
+            setClipboardSync(enabled)
+        case let .clipboard(text):
+            guard text.utf16.count <= Self.maxTextLength else {
+                channel.send(ServerMessage.notice("iPad 拷貝的文字太長（超過 \(Self.maxTextLength) 字元），未同步到 Mac。"))
+                return
+            }
+            DispatchQueue.main.async { self.clipboard?.apply(text) }
         case .wakeDisplay:
             power.wakeDisplay()
         case .goodbye:
             cancel()
+        }
+    }
+
+    private func setClipboardSync(_ enabled: Bool) {
+        DispatchQueue.main.async { [self] in
+            guard enabled else {
+                clipboard?.stop()
+                clipboard = nil
+                return
+            }
+            guard clipboard == nil else { return }
+            let monitor = ClipboardMonitor(pasteboard: injector.pasteboard)
+            monitor.isOwnChange = { [injector] in $0 == injector.ownPasteboardChange }
+            monitor.onText = { [channel] text in
+                if text.utf16.count <= Self.maxTextLength {
+                    channel.send(ServerMessage.clipboard(text))
+                } else {
+                    channel.send(ServerMessage.notice("Mac 拷貝的文字太長（超過 \(Self.maxTextLength) 字元），未同步到 iPad。"))
+                }
+            }
+            monitor.onNotice = { [channel] in channel.send(ServerMessage.notice($0)) }
+            monitor.start()
+            clipboard = monitor
         }
     }
 

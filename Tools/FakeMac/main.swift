@@ -224,6 +224,10 @@ final class FakeMac {
             log(hot ? "🌡 iPad 過熱，請求 30 fps" : "🌡 iPad 溫度恢復")
         case .videoCapabilities(let hevc):
             log(hevc ? "🎞 iPad 支援 HEVC" : "🎞 iPad 只支援 H.264")
+        case .setClipboardSync(let enabled):
+            log(enabled ? "📋 iPad 開啟剪貼簿同步" : "📋 iPad 關閉剪貼簿同步")
+        case .clipboard(let text):
+            notice("📋 已同步 iPad 拷貝的文字（\(text.count) 字）")
         case .goodbye:
             log("👋 iPad 結束連線")
             ch.connection.cancel()

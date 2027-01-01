@@ -14,6 +14,8 @@ final class InputInjector {
     var activateWindow: (CGPoint) -> Void = { WindowActivator.bringWindowToFront(at: $0) }
     /// 貼上用的剪貼簿；測試時換成獨立剪貼簿，不會動到使用者的
     var pasteboard: NSPasteboard = .general
+    /// 貼上功能最後一次改動剪貼簿的版本（含還原），剪貼簿同步要略過它
+    private(set) var ownPasteboardChange: Int?
     /// 貼上後多久把剪貼簿還原
     var pasteRestoreDelay: TimeInterval = 0.6
 
@@ -225,6 +227,7 @@ final class InputInjector {
         item.setData(Data(), forType: Self.transientType)
         pasteboard.writeObjects([item])
         let ourChange = pasteboard.changeCount
+        ownPasteboardChange = ourChange
 
         keyPress(MacKey.v, modifiers: .command)
 
@@ -238,6 +241,7 @@ final class InputInjector {
                 return item
             }
             if !restored.isEmpty { pasteboard.writeObjects(restored) }
+            self.ownPasteboardChange = pasteboard.changeCount
         }
     }
 

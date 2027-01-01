@@ -261,6 +261,9 @@ struct RemoteSessionView: View {
                     client.notice = "iPad 剪貼簿裡沒有文字"
                 }
             }
+            Toggle(isOn: $client.clipboardSyncEnabled) {
+                Label("剪貼簿同步", systemImage: "arrow.left.arrow.right")
+            }
             Button("點亮 Mac 螢幕", systemImage: "sun.max") { client.send(.wakeDisplay) }
             Button("操作手勢", systemImage: "questionmark.circle") { showGuide = true }
         } label: {

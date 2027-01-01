@@ -14,7 +14,8 @@ final class RemoteFlowUITests: XCTestCase {
         continueAfterFailure = false
         app = XCUIApplication()
         // 模擬器有設定密碼時 App 鎖會啟動；UI 測試以 UserDefaults 參數關閉 App 鎖（App 鎖本身另有單元測試）
-        app.launchArguments = ["-uiTestReset", "-appLockEnabled", "NO", "-gestureGuideShown", "YES"]
+        app.launchArguments = ["-uiTestReset", "-appLockEnabled", "NO", "-gestureGuideShown", "YES",
+                               "-clipboardSync", "NO"]   // 不讀模擬器剪貼簿，避免系統跳出「允許貼上」
         app.launch()
     }
 

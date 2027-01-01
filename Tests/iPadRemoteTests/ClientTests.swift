@@ -37,6 +37,10 @@ final class SimulatedMac {
         queue.async { self.channels.forEach { $0.sendAudio(data) } }
     }
 
+    func pushClipboard(_ text: String) {
+        queue.async { self.channels.forEach { $0.send(ServerMessage.clipboard(text)) } }
+    }
+
     func pushVideo(_ data: Data) {
         queue.async { self.channels.forEach { $0.sendVideo(data) } }
     }
@@ -685,6 +689,97 @@ final class RemoteAudioTests: XCTestCase {
         toneFrames(seconds: 0.5).forEach(mac.pushAudio)
         RunLoop.main.run(until: Date().addingTimeInterval(0.8))
         XCTAssertEqual(lock.withLock { decodedFrames }, before, "關閉後不應再處理聲音")
+    }
+}
+
+// MARK: - 剪貼簿同步
+
+final class ClipboardSyncTests: XCTestCase {
+    private var port: UInt16 = 0
+    private let code = PairingCode.generate()
+    private var board: UIPasteboard!
+
+    override func setUp() {
+        nextPort += 1
+        port = nextPort
+        board = UIPasteboard.withUniqueName()   // 不碰系統剪貼簿
+        UserDefaults.standard.removeObject(forKey: "clipboardSync")
+    }
+
+    override func tearDown() {
+        UserDefaults.standard.removeObject(forKey: "clipboardSync")
+        UserDefaults.standard.removeObject(forKey: "clipboardChange.\(board.name.rawValue)")
+        UIPasteboard.remove(withName: board.name)
+    }
+
+    private func sent(_ mac: SimulatedMac) -> [String] {
+        mac.received.compactMap { if case .clipboard(let text) = $0 { return text }; return nil }
+    }
+
+    private func connected(_ mac: SimulatedMac) -> RemoteClient {
+        let client = RemoteClient(device: makeDevice(code: code, port: port), browser: BonjourBrowser())
+        client.clipboard = ClipboardSync(pasteboard: board)
+        client.connect()
+        waitUntil("連線", timeout: 5) { client.state == .connected }
+        return client
+    }
+
+    private func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.5)) }
+
+    func testSyncsBothWaysWithoutEcho() {
+        let mac = SimulatedMac(code: code, port: port)
+        mac.start()
+        defer { mac.sleep() }
+        board.string = "連線前在 iPad 拷貝的"
+        let client = connected(mac)
+        defer { client.disconnect() }
+        waitUntil("連線時傳出 iPad 新拷貝的文字", timeout: 3) { self.sent(mac) == ["連線前在 iPad 拷貝的"] }
+
+        mac.pushClipboard("Mac 拷貝的")
+        waitUntil("Mac 的文字進入 iPad 剪貼簿", timeout: 3) { self.board.string == "Mac 拷貝的" }
+        client.appDidBecomeActive()
+        settle()
+        XCTAssertEqual(sent(mac).count, 1, "Mac 傳來的文字不應再傳回去")
+
+        board.string = "iPad 第二次拷貝"
+        client.appDidBecomeActive()
+        waitUntil("第二次拷貝送達", timeout: 3) { self.sent(mac).last == "iPad 第二次拷貝" }
+    }
+
+    func testLockedAppNeitherSendsNorStores() {
+        let mac = SimulatedMac(code: code, port: port)
+        mac.start()
+        defer { mac.sleep() }
+        let client = connected(mac)
+        defer { client.disconnect() }
+
+        client.inputBlocked = true
+        board.string = "鎖定中"
+        client.appDidBecomeActive()
+        mac.pushClipboard("Mac 的內容")
+        settle()
+        XCTAssertEqual(sent(mac), [])
+        XCTAssertEqual(board.string, "鎖定中", "上鎖時不把 Mac 的內容放進剪貼簿")
+        client.inputBlocked = false
+        XCTAssertEqual(board.string, "Mac 的內容", "解鎖後才放進去")
+    }
+
+    func testTurnedOffDoesNothing() {
+        let mac = SimulatedMac(code: code, port: port)
+        mac.start()
+        defer { mac.sleep() }
+        let client = connected(mac)
+        defer { client.disconnect() }
+        client.clipboardSyncEnabled = false
+        waitUntil("通知 Mac 關閉", timeout: 3) {
+            mac.received.contains { if case .setClipboardSync(false) = $0 { return true }; return false }
+        }
+        board.string = "不該傳出"
+        client.appDidBecomeActive()
+        mac.pushClipboard("不該收下")
+        settle()
+        XCTAssertEqual(sent(mac), [])
+        XCTAssertEqual(board.string, "不該傳出")
     }
 }
 

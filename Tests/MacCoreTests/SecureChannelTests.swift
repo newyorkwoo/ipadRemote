@@ -257,6 +257,44 @@ final class RemoteServerTests: XCTestCase {
         return XCTWaiter().wait(for: [pong], timeout: 3) == .completed
     }
 
+    /// 開啟同步後雙向傳文字；關閉後 Mac 不再送出
+    func testClipboardSyncOverEncryptedConnection() {
+        let code = PairingCode.generate()
+        let port: UInt16 = 52_899
+        let server = makeServer(code: code, port: port)
+        let board = NSPasteboard(name: .init("ipadremote-test-\(UUID().uuidString)"))
+        defer { board.releaseGlobally() }
+        board.clearContents()
+        server.configureInjector = { $0.post = { _ in }; $0.pasteboard = board }
+
+        let a = connect(.pairing(code), port, hello: true)
+        defer { a.client.cancel() }
+        wait(for: [a.ready], timeout: 5)
+        let fromMac = expectation(description: "Mac → iPad")
+        let texts = Box<[String]>([])
+        a.client.onControl = { data in
+            if case .clipboard(let text) = decodeServer(data) {
+                texts.value.append(text)
+                if text == "Mac 拷貝" { fromMac.fulfill() }
+            }
+        }
+        a.client.channel.send(ClientMessage.setClipboardSync(enabled: true))
+        a.client.channel.send(ClientMessage.clipboard("iPad 拷貝"))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+        XCTAssertEqual(board.string(forType: .string), "iPad 拷貝")
+
+        board.clearContents()
+        board.setString("Mac 拷貝", forType: .string)
+        wait(for: [fromMac], timeout: 3)
+
+        a.client.channel.send(ClientMessage.setClipboardSync(enabled: false))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        board.clearContents()
+        board.setString("關閉後拷貝", forType: .string)
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+        XCTAssertEqual(texts.value, ["Mac 拷貝"])
+    }
+
     func testPingWorksAndRacingConnectionDoesNotKickActiveOne() throws {
         let code = PairingCode.generate()
         let port: UInt16 = 52_877

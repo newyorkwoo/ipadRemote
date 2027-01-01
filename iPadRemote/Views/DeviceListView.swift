@@ -412,6 +412,7 @@ private struct SessionHost: View {
 
     init(device: SavedMac, browser: BonjourBrowser, tailnet: TailnetController, store: DeviceStore) {
         let client = RemoteClient(device: device, browser: browser, tailnet: tailnet)
+        client.clipboard = ClipboardSync()
         client.onHostInfo = { [weak store] info, quality in
             store?.update(device.id, with: info, quality: quality)
         }

@@ -265,6 +265,10 @@ enum ClientMessage: Codable {
     case thermalHint(hot: Bool)
     /// iPad 能否硬體解碼 HEVC。須在 hello 之前送出；舊版 Mac 會忽略，維持 H.264
     case videoCapabilities(hevc: Bool)
+    /// 開關剪貼簿同步。開啟後 Mac 才會把拷貝的文字傳給 iPad（舊版 Mac 端會忽略）
+    case setClipboardSync(enabled: Bool)
+    /// iPad 上新拷貝的文字，放進 Mac 剪貼簿（不會自動貼上）
+    case clipboard(String)
     case wakeDisplay
     case goodbye
 }
@@ -279,6 +283,8 @@ enum ServerMessage: Codable {
     case notice(String)
     /// 新配對完成：Mac 發給這台 iPad 的專屬金鑰，之後連線改用它（配對碼隨即失效）
     case paired(deviceID: String, key: Data)
+    /// Mac 上新拷貝的文字（只在 iPad 開啟剪貼簿同步時送）
+    case clipboard(String)
 }
 
 // MARK: - Mac 虛擬鍵碼（對應 Carbon kVK_*）

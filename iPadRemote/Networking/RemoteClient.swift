@@ -62,6 +62,21 @@ final class RemoteClient: ObservableObject {
         }
     }
 
+    /// 剪貼簿雙向同步（記住使用者的選擇）
+    @Published var clipboardSyncEnabled: Bool = UserDefaults.standard.object(forKey: "clipboardSync") as? Bool ?? true {
+        didSet {
+            guard clipboardSyncEnabled != oldValue else { return }
+            UserDefaults.standard.set(clipboardSyncEnabled, forKey: "clipboardSync")
+            send(.setClipboardSync(enabled: clipboardSyncEnabled))
+            if clipboardSyncEnabled { syncClipboardToMac() } else { pendingClipboard = nil }
+        }
+    }
+    /// 要同步的剪貼簿；nil（例如單元測試）時完全不碰系統剪貼簿
+    var clipboard: ClipboardSync?
+    /// App 上鎖時收到的 Mac 文字，解鎖後才放進 iPad 剪貼簿
+    private var pendingClipboard: String?
+    private var clipboardObserver: NSObjectProtocol?
+
     let renderer = VideoRenderer()
     let audio = AudioPlayer()
     var onHostInfo: ((HostInfo, StreamQuality) -> Void)?
@@ -140,6 +155,34 @@ final class RemoteClient: ObservableObject {
         ) { [weak self] _ in
             self?.sendThermalHint()
         }
+        clipboardObserver = NotificationCenter.default.addObserver(
+            forName: UIPasteboard.changedNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            // 等這一輪結束再檢查：自己寫入時也會收到通知，要先記下版本
+            DispatchQueue.main.async { self?.syncClipboardToMac() }
+        }
+    }
+
+    // MARK: 剪貼簿同步
+
+    /// iPad 有新拷貝的文字就傳給 Mac。上鎖中或 App 在背景時不讀。
+    /// 剛切回 App 時可能還是 inactive，所以不能只接受 active，否則會漏掉
+    private func syncClipboardToMac() {
+        guard clipboardSyncEnabled, state == .connected, !inputBlocked,
+              UIApplication.shared.applicationState != .background else { return }
+        clipboard?.readIfChanged { [weak self] text in
+            guard let self, self.clipboardSyncEnabled else { return }
+            self.send(.clipboard(text))
+        }
+    }
+
+    private func receiveClipboard(_ text: String) {
+        guard clipboardSyncEnabled else { return }
+        if inputBlocked {
+            pendingClipboard = text
+        } else {
+            clipboard?.write(text)
+        }
     }
 
     /// 連線路徑的顯示文字，例如「區網」「Tailscale 直連」「Tailscale 中繼（tyo）」
@@ -161,6 +204,7 @@ final class RemoteClient: ObservableObject {
         pathMonitor?.cancel()
         connection?.cancel()
         if let thermalObserver { NotificationCenter.default.removeObserver(thermalObserver) }
+        if let clipboardObserver { NotificationCenter.default.removeObserver(clipboardObserver) }
     }
 
     // MARK: 公開操作
@@ -203,7 +247,18 @@ final class RemoteClient: ObservableObject {
 
     /// App 上鎖時為 true：滑鼠、鍵盤、文字輸入一律不送出
     var inputBlocked = false {
-        didSet { if inputBlocked { pendingMove = nil } }
+        didSet {
+            if inputBlocked {
+                pendingMove = nil
+            } else if oldValue {
+                if let text = pendingClipboard {
+                    pendingClipboard = nil
+                    clipboard?.write(text)
+                } else {
+                    syncClipboardToMac()
+                }
+            }
+        }
     }
 
     // MARK: 滑鼠移動合併（跨網路時避免延遲越積越高）
@@ -283,6 +338,7 @@ final class RemoteClient: ObservableObject {
             openConnection()
         } else {
             requestKeyframeThrottled()
+            syncClipboardToMac()
         }
     }
 
@@ -490,6 +546,9 @@ final class RemoteClient: ObservableObject {
                                          quality: quality,
                                          displayID: currentDisplayID))
         channel.send(ClientMessage.setAudio(enabled: audioEnabled))
+        if clipboard != nil {
+            channel.send(ClientMessage.setClipboardSync(enabled: clipboardSyncEnabled))
+        }
         if interfaceScale != .native {
             channel.send(ClientMessage.setInterfaceScale(interfaceScale))
         }
@@ -549,6 +608,7 @@ final class RemoteClient: ObservableObject {
             tlsFailures = 0
             hasConnectedOnce = true
             state = .connected
+            syncClipboardToMac()
         case .pong(let id):
             if let sent = pingSentAt.removeValue(forKey: id) {
                 rttSamples.append(Int(Date().timeIntervalSince(sent) * 1000))
@@ -568,6 +628,8 @@ final class RemoteClient: ObservableObject {
             notice = text
         case let .paired(deviceID, key):
             SavedMac.storePairing(DeviceCredential(deviceID: deviceID, key: key), for: device.id)
+        case .clipboard(let text):
+            receiveClipboard(text)
         }
     }
 
@@ -640,7 +702,8 @@ extension ClientMessage {
     var isUserInput: Bool {
         switch self {
         case .mouseMove, .mouseMoveRelative, .mouseButton, .click, .scroll,
-             .key, .keyPress, .text, .selectInputSource, .nextInputSource, .toggleChineseEnglish:
+             .key, .keyPress, .text, .selectInputSource, .nextInputSource, .toggleChineseEnglish,
+             .clipboard:
             return true
         default:
             return false
